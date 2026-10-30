@@ -1,0 +1,386 @@
+import { historyPage } from './history-fixture';
+import { markStartup } from '../src/lib/startup-performance';
+/** Offline visual fixture: a separate Vite test entry, excluded from the app build.
+ * Every provider/persistence action below is synthetic and costs nothing. */
+import { mount } from 'svelte';
+import App from '../src/App.svelte';
+import { api } from '../src/lib/api';
+import { applyAppearance, loadAppearance } from '../src/lib/appearance';
+import { webMessage, webModel, webSettings, webConversation, webUsage } from './web-fixtures';
+import type { Attachment, Conversation, Message, StreamEvent } from '../src/lib/types';
+import 'katex/dist/katex.min.css';
+import '../src/style.css';
+import pdfUrl from './fixtures/preview.pdf?url';
+const began = performance.now();
+markStartup('modules-ready');
+const query = new URLSearchParams(location.search);
+const count = Number(query.get('count') ?? 20);
+const rich = query.get('rich') === 'true';
+const long = query.get('long') === 'true';
+const mixed = query.get('mixed') === 'true';
+const theme = query.get('theme') as 'light' | 'dark' | 'system' | null;
+applyAppearance({ ...loadAppearance(), ...(theme ? { theme } : {}) });
+if (theme)
+  localStorage.setItem(
+    'personal-chat-appearance-v1',
+    JSON.stringify({ ...loadAppearance(), theme }),
+  );
+const callbacks = new Map<number, (event: { payload: StreamEvent }) => void>();
+let callbackId = 0;
+const bridge = window as unknown as {
+  __TAURI_INTERNALS__: {
+    transformCallback: (callback: (event: { payload: StreamEvent }) => void) => number;
+    unregisterCallback: (id: number) => void;
+    invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>;
+  };
+  __TAURI_EVENT_PLUGIN_INTERNALS__: {
+    unregisterListener: (event: string, id: number) => void;
+  };
+};
+bridge.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+  unregisterListener: (_event, id) => {
+    callbacks.delete(id);
+  },
+};
+bridge.__TAURI_INTERNALS__ = {
+  transformCallback: (callback) => {
+    callbacks.set(++callbackId, callback);
+    return callbackId;
+  },
+  unregisterCallback: (id) => {
+    callbacks.delete(id);
+  },
+  invoke: async (command) => {
+    if (command === 'plugin:event|listen') return callbackId;
+    if (command === 'plugin:event|unlisten') return null;
+    if (command === 'plugin:opener|open_url') return null;
+    throw new Error(`Unmocked native command ${command}`);
+  },
+};
+const image =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#dce8ed"/><path d="M50 330L160 210 260 280 400 110 590 330" fill="none" stroke="#32618f" stroke-width="7"/><text x="40" y="50" font-size="25" fill="#252a31">Residual pattern · synthetic fixture</text></svg>',
+  );
+const attachments: Attachment[] = [
+  {
+    id: 'image',
+    originalName: 'residuals.png',
+    kind: 'image',
+    mimeType: 'image/png',
+    sizeBytes: 16384,
+    sha256: 'fixture',
+    createdAt: '2026-10-07',
+  },
+  {
+    id: 'notes',
+    originalName: 'analysis.md',
+    kind: 'text',
+    mimeType: 'text/markdown',
+    sizeBytes: 256,
+    sha256: 'fixture',
+    createdAt: '2026-10-07',
+  },
+  {
+    id: 'pdf',
+    originalName: 'paper.pdf',
+    kind: 'pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 512,
+    sha256: 'fixture',
+    createdAt: '2026-10-07',
+  },
+];
+let conversations: Conversation[] = [
+  { ...webConversation, title: 'Technical conversation', webMode: 'auto' },
+  { ...webConversation, id: 'other', title: 'Another conversation', webMode: 'off' },
+  {
+    ...webConversation,
+    id: 'branch',
+    title: 'Independent branch',
+    branchedFromConversationId: webConversation.id,
+    branchedFromMessageId: 'm-5',
+  },
+];
+const technical =
+  String.raw`## Regression and uncertainty
+
+The least-squares estimate is \(\hat\beta=(X^TX)^{-1}X^Ty\). The uncertainty depends on the design matrix and the error assumptions.
+
+\[\operatorname{Var}(\hat\beta)=\sigma^2(X^TX)^{-1}\]
+
+| Quantity | Interpretation |
+| --- | --- |
+| Residual | Observed minus fitted |
+| Standard error | Uncertainty under the model |
+
+` +
+  '```python\nimport numpy as np\nbeta, *_ = np.linalg.lstsq(X, y, rcond=None)\nresiduals = y - X @ beta\n```\n\n' +
+  'Check independence, the conditional mean and the variance assumptions before making inferential claims. '.repeat(
+    4,
+  );
+const technicalWeb = {
+  ...webMessage.web!,
+  citations: [
+    {
+      sourceId: 's1',
+      startIndex: technical.indexOf('The least-squares'),
+      endIndex: technical.indexOf('\n\n', technical.indexOf('The least-squares')),
+      position: 0,
+      indexUnit: 'unicode-scalar' as const,
+    },
+  ],
+};
+const visualAttachments = rich
+  ? [
+      ...attachments,
+      ...Array.from({ length: 3 }, (_, i) => ({
+        ...attachments[0],
+        id: `image-${i}`,
+        originalName: `diagnostic-${i + 1}.png`,
+      })),
+    ]
+  : attachments;
+const longAnswer =
+  technical.repeat(36) +
+  String.raw`
+
+\[\operatorname{Cov}(\widehat\beta)=\sigma^2\begin{pmatrix}
+ x_{11}&x_{12}&x_{13}&x_{14}&x_{15}&x_{16}&x_{17}&x_{18}&x_{19}&x_{1,10}&x_{1,11}&x_{1,12}\\
+ x_{21}&x_{22}&x_{23}&x_{24}&x_{25}&x_{26}&x_{27}&x_{28}&x_{29}&x_{2,10}&x_{2,11}&x_{2,12}
+\end{pmatrix}^{-1}\]
+`;
+const fixture = Array.from({ length: count }, (_, i): Message => ({
+  ...webMessage,
+  id: `m-${i}`,
+  role: i % 2 === 0 ? 'user' : 'assistant',
+  content:
+    i % 2 === 0
+      ? `Explain the assumptions for turn ${i + 1}. Include code and \\(\\hat\\beta\\).`
+      : long && i === count - 1
+        ? longAnswer
+        : technical,
+  createdAt: new Date(Date.UTC(2026, 9, 5 + Math.floor(i / 10), 12, i)).toISOString(),
+  attachments: i === count - 2 ? visualAttachments : [],
+  web: i % 2 === 0 ? null : technicalWeb,
+}));
+if (mixed && fixture.length) {
+  const message = fixture[fixture.length - 1];
+  Object.assign(message, {
+    costSource: 'mixed-accounted',
+    costUsd: 0.0314,
+    estimatedCostUsd: 0.004,
+    web: {
+      ...technicalWeb,
+      cost: {
+        ...technicalWeb.cost,
+        includedInReportedTotal: false,
+        estimatedCostUsd: 0.004,
+        unknown: true,
+        costSource: 'local-estimate',
+      },
+    },
+  });
+}
+const histories = new Map<string, Message[]>([
+  [webConversation.id, fixture],
+  ['other', []],
+  [
+    'branch',
+    fixture.slice(0, 6).map((m) => ({ ...m, conversationId: 'branch', historyCopy: true })),
+  ],
+]);
+function emit(event: StreamEvent) {
+  for (const callback of callbacks.values()) callback({ payload: event });
+}
+let active: {
+  conversationId: string;
+  message: Message;
+  timer: ReturnType<typeof setInterval>;
+} | null = null;
+const updates = {
+  settings: async () => webSettings,
+  assistants: async () => [],
+  folders: async () => [{ id: 'f', name: 'Research', createdAt: '2026-10-07' }],
+  models: async () => [
+    webModel,
+    {
+      ...webModel,
+      providerId: 'openai' as const,
+      id: 'gpt-6.1-sol',
+      name: 'GPT-6.1 Sol',
+      responsesCompatible: true,
+    },
+  ],
+  quickChatRoute: async () => ['openrouter', webModel.id] as ['openrouter', string],
+  conversations: async () => [...conversations],
+  messagePage: async (id: string, input = {}) => historyPage(histories.get(id) ?? [], input),
+  usage: async () => webUsage,
+  refreshModels: async () => [webModel],
+  generationResult: async (id: string, messageId: string) => ({
+    conversation: conversations.find((c) => c.id === id)!,
+    message: histories.get(id)!.find((m) => m.id === messageId)!,
+  }),
+  attachmentImage: async () => image,
+  attachmentPreview: async (id: string) => {
+    if (id === 'pdf') {
+      const bytes = new Uint8Array(await (await fetch(pdfUrl)).arrayBuffer());
+      return btoa(String.fromCharCode(...bytes));
+    }
+    return '# Local analysis notes\n\n- Independent errors\n- Inspect the residuals\n\n\\[y=X\\beta+\\epsilon\\]';
+  },
+  branch: async (id: string, messageId: string) => {
+    const original = conversations.find((c) => c.id === id)!;
+    const conversation = {
+      ...original,
+      id: crypto.randomUUID(),
+      title: `${original.title} (branch)`,
+      branchedFromConversationId: id,
+      branchedFromMessageId: messageId,
+    };
+    const history = histories.get(id)!;
+    const boundary = history.findIndex((m) => m.id === messageId);
+    histories.set(
+      conversation.id,
+      history.slice(0, boundary + 1).map((m) => ({
+        ...m,
+        id: crypto.randomUUID(),
+        conversationId: conversation.id,
+        historyCopy: true,
+      })),
+    );
+    conversations.unshift(conversation);
+    return conversation;
+  },
+  updateConversation: async (id: string, patch: Partial<Conversation>) => {
+    conversations = conversations.map((c) => (c.id === id ? { ...c, ...patch } : c));
+    return conversations.find((c) => c.id === id)!;
+  },
+  ingestAttachment: async (file: File) => ({
+    ...attachments[1],
+    id: crypto.randomUUID(),
+    originalName: file.name,
+  }),
+  discardAttachments: async () => {},
+  startChat: async (input: Partial<Conversation>, content: string) => {
+    const conversation = {
+      ...conversations[0],
+      ...input,
+      id: crypto.randomUUID(),
+      title: content.slice(0, 50),
+    };
+    const user = {
+      ...webMessage,
+      id: crypto.randomUUID(),
+      conversationId: conversation.id,
+      role: 'user' as const,
+      content,
+      web: null,
+    };
+    conversations.unshift(conversation);
+    histories.set(conversation.id, [user]);
+    return { conversation, user };
+  },
+  send: async (id: string, content: string, retry = false) => {
+    const user = retry
+      ? null
+      : {
+          ...webMessage,
+          id: crypto.randomUUID(),
+          conversationId: id,
+          role: 'user' as const,
+          content,
+          web: null,
+        };
+    const assistant = {
+      ...webMessage,
+      id: crypto.randomUUID(),
+      conversationId: id,
+      content: '',
+      status: 'partial' as const,
+      web: null,
+    };
+    histories.set(id, [...(histories.get(id) ?? []), ...(user ? [user] : []), assistant]);
+    let position = 0;
+    const timer = setInterval(() => {
+      if (position < technical.length) {
+        const delta = technical.slice(position, position + 24);
+        position += 24;
+        assistant.content += delta;
+        emit({
+          conversationId: id,
+          messageId: assistant.id,
+          delta,
+          done: false,
+          error: null,
+          webStatus: position < 384 ? 'searching' : null,
+        });
+      } else {
+        clearInterval(timer);
+        histories.set(
+          id,
+          histories
+            .get(id)!
+            .map((m) =>
+              m.id === assistant.id ? { ...assistant, status: 'complete', web: technicalWeb } : m,
+            ),
+        );
+        emit({ conversationId: id, messageId: assistant.id, delta: '', done: true, error: null });
+        active = null;
+      }
+    }, 100);
+    active = { conversationId: id, message: assistant, timer };
+    return { user, assistant };
+  },
+  stop: async (id: string) => {
+    if (active?.conversationId === id) {
+      clearInterval(active.timer);
+      active.message.error = 'Stopped by user';
+      emit({
+        conversationId: id,
+        messageId: active.message.id,
+        delta: '',
+        done: true,
+        error: 'Stopped by user',
+      });
+      active = null;
+    }
+  },
+  search: async (text: string, archived = false) =>
+    [...histories].flatMap(([id, messages]) =>
+      messages
+        .filter((m) => m.content.toLowerCase().includes(text.toLowerCase()))
+        .slice(0, 10)
+        .map((m) => ({
+          conversationId: id,
+          messageId: m.id,
+          title: conversations.find((c) => c.id === id)!.title,
+          snippet: m.content.slice(0, 160),
+          category: 'message' as const,
+          createdAt: m.createdAt,
+        })),
+    ),
+} satisfies Partial<typeof api>;
+Object.assign(api, updates);
+const root = document.getElementById('app')!;
+const observer = new MutationObserver(() => {
+  if (!root.dataset.qaShellMs && root.querySelector('.app-shell'))
+    root.dataset.qaShellMs = (performance.now() - began).toFixed(1);
+  if (
+    !root.dataset.qaHistoryMs &&
+    root.querySelector('.chat-scroll[aria-busy="false"]') &&
+    root.querySelectorAll('[data-message-id]').length >= Math.min(count, 120)
+  ) {
+    root.dataset.qaHistoryMs = (performance.now() - began).toFixed(1);
+    root.dataset.qaElements = String(root.querySelectorAll('*').length);
+    root.dataset.qaMounted = String(root.querySelectorAll('[data-message-id]').length);
+    observer.disconnect();
+  }
+});
+observer.observe(root, {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: ['aria-busy'],
+});
+mount(App, { target: root });

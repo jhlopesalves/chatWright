@@ -1,0 +1,130 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+  import { onMount, tick } from 'svelte';
+  export let title: string;
+  export let onClose: () => void;
+  export let dirty = false;
+  export let wide = false;
+  let dialog: HTMLDivElement;
+  let previousFocus: HTMLElement | null = null;
+  let confirmDiscard = false;
+  onMount(() => {
+    previousFocus = document.activeElement as HTMLElement | null;
+    const disabled: { element: HTMLElement; inert: boolean }[] = [];
+    let ancestor: HTMLElement | null = dialog.parentElement;
+    // Inert siblings at each level work for root dialogs and previews nested in messages.
+    while (ancestor?.parentElement && ancestor !== document.body) {
+      for (const sibling of Array.from(ancestor.parentElement.children)) {
+        if (
+          sibling !== ancestor &&
+          sibling instanceof HTMLElement &&
+          !['SCRIPT', 'STYLE'].includes(sibling.tagName)
+        ) {
+          disabled.push({ element: sibling, inert: sibling.inert });
+          sibling.inert = true;
+        }
+      }
+      ancestor = ancestor.parentElement;
+    }
+    tick().then(focusFirst);
+    return () => {
+      for (const { element, inert } of disabled) element.inert = inert;
+      if (previousFocus?.isConnected) previousFocus.focus();
+      else document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus();
+    };
+  });
+  function close() {
+    if (confirmDiscard) {
+      keepEditing();
+      return;
+    }
+    if (dirty) {
+      confirmDiscard = true;
+      tick().then(() => dialog?.querySelector<HTMLElement>('.keep-editing')?.focus());
+    } else onClose();
+  }
+  function keepEditing() {
+    confirmDiscard = false;
+    tick().then(focusFirst);
+  }
+  function focusFirst() {
+    const target =
+      dialog?.querySelector<HTMLElement>(
+        '.dialog-body input:not(:disabled), .dialog-body textarea:not(:disabled), .dialog-body select:not(:disabled), .dialog-body button:not(:disabled)',
+      ) ?? dialog?.querySelector<HTMLElement>('header button');
+    target?.focus();
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (
+      document.querySelectorAll('.dialog').item(document.querySelectorAll('.dialog').length - 1) !==
+      dialog
+    )
+      return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+    if (event.key === 'Tab') {
+      const focusable = [
+        ...dialog.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled):not([type=hidden]), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((element) => {
+        const closed = element.closest('details:not([open])');
+        return (
+          !element.closest('[hidden], [inert]') &&
+          getComputedStyle(element).display !== 'none' &&
+          (!closed || closed.querySelector('summary') === element)
+        );
+      });
+      if (!focusable.length) return;
+      const first = focusable[0],
+        last = focusable[focusable.length - 1];
+      if (
+        event.shiftKey &&
+        (document.activeElement === first || !dialog.contains(document.activeElement))
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (
+        !event.shiftKey &&
+        (document.activeElement === last || !dialog.contains(document.activeElement))
+      ) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+</script>
+
+<svelte:window onkeydown={keydown} />
+<div class="modal-backdrop" role="presentation">
+  <div
+    bind:this={dialog}
+    class:wide
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-label={title}
+  >
+    <header>
+      <h2>{title}</h2>
+      <button class="ghost" type="button" onclick={close} aria-label="Close"
+        ><Icon name="close" /></button
+      >
+    </header>
+    {#if confirmDiscard}
+      <div class="dialog-body"><p>Discard unsaved changes?</p></div>
+      <footer>
+        <button class="secondary keep-editing" type="button" onclick={keepEditing}
+          >Keep editing</button
+        ><button class="danger-button" type="button" onclick={onClose}>Discard changes</button>
+      </footer>
+    {:else}
+      <div class="dialog-body"><slot /></div>
+      {#if $$slots.footer}<footer><slot name="footer" {close} /></footer>{/if}
+    {/if}
+  </div>
+</div>

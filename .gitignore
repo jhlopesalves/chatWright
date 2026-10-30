@@ -1,0 +1,54 @@
+# Dependencies and build outputs
+node_modules/
+/dist/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+/coverage/
+/test-results/
+/playwright-report/
+
+# Android intermediates; native project source and the Gradle wrapper are tracked.
+.gradle/
+.kotlin/
+.tauri/
+/src-tauri/gen/android/**/build/
+.externalNativeBuild/
+.cxx/
+local.properties
+key.properties
+keystore.properties
+
+# Historical specifications and working notes stay local.
+/docs/
+
+# Credentials and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Local databases and their transaction files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# Editor, operating-system and diagnostic files
+.idea/
+.DS_Store
+*.swp
+*.swo
+*~
+*.log

@@ -1,0 +1,138 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-body);
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+input,
+textarea,
+select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-medium);
+  color: var(--text);
+  padding: 9px 11px;
+  min-width: 0;
+}
+textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+input:focus,
+textarea:focus,
+select:focus,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+label input:not([type='checkbox']),
+label textarea,
+label select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+}
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+h1 {
+  font-size: 1.07rem;
+  letter-spacing: 0.01em;
+}
+h2 {
+  font-size: var(--text-heading);
+}
+h3 {
+  font-size: 0.97rem;
+}
+.muted,
+.hint {
+  color: var(--muted);
+}
+.hint {
+  font-size: var(--text-meta);
+  font-weight: 400;
+}
+.pad {
+  padding: var(--space-3);
+}
+.error,
+.inline-error {
+  color: var(--danger);
+}
+.small {
+  font-size: var(--text-meta);
+}
+.warning,
+.budget-warning {
+  color: var(--warning);
+}
+.loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+button svg {
+  flex: none;
+  vertical-align: middle;
+}
+button:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+summary {
+  cursor: pointer;
+}
+kbd {
+  font-family: inherit;
+  font-size: var(--text-meta);
+  color: var(--muted);
+}

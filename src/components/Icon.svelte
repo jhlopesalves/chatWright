@@ -1,0 +1,71 @@
+<script lang="ts">
+  export let name:
+    | 'search'
+    | 'plus'
+    | 'folder'
+    | 'more'
+    | 'menu'
+    | 'close'
+    | 'back'
+    | 'paperclip'
+    | 'globe'
+    | 'settings'
+    | 'usage'
+    | 'pin'
+    | 'archive'
+    | 'trash'
+    | 'branch'
+    | 'down'
+    | 'up'
+    | 'copy'
+    | 'sidebar'
+    | 'send'
+    | 'stop';
+  export let size = 18;
+  const paths: Record<typeof name, string[]> = {
+    search: ['M21 21l-4.5-4.5', 'M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0'],
+    plus: ['M12 5v14M5 12h14'],
+    folder: ['M3 7V5h6l2 2h10v13H3Z'],
+    more: ['M4 12h.01M12 12h.01M20 12h.01'],
+    menu: ['M4 6h16M4 12h16M4 18h16'],
+    close: ['M6 6l12 12M6 18L18 6'],
+    back: ['M15 5l-7 7 7 7'],
+    paperclip: [
+      'M21 11l-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8L16 5',
+    ],
+    globe: [
+      'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+      'M3 12h18M12 3a18 18 0 0 1 0 18 18 18 0 0 1 0-18',
+    ],
+    settings: [
+      'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+      'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z',
+    ],
+    usage: ['M4 3v17h17M8 16v-5M13 16V7M18 16V4'],
+    pin: ['M9 3h6l-1 6 4 4v2H6v-2l4-4ZM12 15v7'],
+    archive: ['M3 3h18v4H3ZM5 7v14h14V7M9 11h6'],
+    trash: ['M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7'],
+    branch: ['M6 3v12a4 4 0 0 0 4 4h8M6 7h8a4 4 0 0 0 4-4M16 17l2 2-2 2'],
+    down: ['M5 9l7 7 7-7'],
+    up: ['M5 15l7-7 7 7'],
+    copy: ['M8 8h13v13H8ZM16 8V3H3v13h5'],
+    sidebar: ['M3 4h18v16H3ZM9 4v16'],
+    send: ['M12 20V4M5 11l7-7 7 7'],
+    stop: ['M5 5h14v14H5Z'],
+  };
+</script>
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.7"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  focusable="false"
+>
+  {#each paths[name] as d}<path {d} />{/each}
+</svg>

@@ -1,0 +1,242 @@
+<script lang="ts">
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import type { Message, Model } from '../lib/types';
+  import { providerName } from '../lib/types';
+  import MarkdownContent from './MarkdownContent.svelte';
+  import Icon from './Icon.svelte';
+  import { displaySources, safeWebUrl } from '../lib/web';
+  import { formatUsd } from '../lib/usage';
+  import AttachmentCard from './AttachmentCard.svelte';
+  export let message: Message;
+  export let streaming = false;
+  export let highlighted = false;
+  let copyStatus = '';
+  let copyError = '';
+  export let models: Model[] = [];
+  export let canBranch = false;
+  export let branchDisabled = false;
+  export let onBranch: () => void = () => {};
+  $: modelName =
+    models.find((model) => model.providerId === message.providerId && model.id === message.modelId)
+      ?.name ?? message.modelId;
+  $: usageTitle = [
+    message.cachedInputTokens
+      ? `${message.cachedInputTokens.toLocaleString()} cached input tokens`
+      : '',
+    message.cacheWriteInputTokens
+      ? `${message.cacheWriteInputTokens.toLocaleString()} cache-write input tokens`
+      : '',
+    message.reasoningTokens ? 'Reasoning tokens are included in output' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  $: estimateProvenance =
+    message.pricingSnapshot?.model?.provenance ?? message.pricingSnapshot?.provenance;
+  $: estimateTitle =
+    message.costSource === 'local-estimate'
+      ? `Estimated from ${
+          estimateProvenance?.kind === 'openai-documentation'
+            ? 'official OpenAI pricing'
+            : 'cached OpenRouter catalogue pricing'
+        }${
+          estimateProvenance?.verifiedAt ? ` verified ${estimateProvenance.verifiedAt}` : ''
+        }. Pricing was saved at completion.`
+      : '';
+  let linkError = '';
+  let sourcesOpen = false;
+  let detailsOpen = false;
+  $: sources = displaySources(message.web?.sources ?? []).sources;
+  $: partialCost =
+    message.web?.cost.unknown && !message.web.cost.includedInReportedTotal ? ' (partial)' : '';
+  $: explainCost =
+    !message.historyCopy &&
+    message.role === 'assistant' &&
+    (message.costSource === 'mixed-accounted' ||
+      !!partialCost ||
+      (message.status === 'complete' && !message.costSource) ||
+      (!message.web?.cost.includedInReportedTotal &&
+        (message.web?.cost.reportedCostUsd ?? message.web?.cost.estimatedCostUsd ?? 0) > 0));
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      copyStatus = 'Message copied';
+    } catch (e) {
+      copyError = `Could not copy message: ${String(e)}`;
+    }
+  }
+  async function markdownClick(event: MouseEvent) {
+    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]');
+    if (!anchor) return;
+    event.preventDefault();
+    // Citations and Sources use HTTP(S) only. Ordinary Markdown retains its existing mail links.
+    const href = anchor.getAttribute('href') ?? '';
+    try {
+      const url = new URL(href);
+      if (anchor.dataset.webCitation && !safeWebUrl(href)) return;
+      if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return;
+      await openUrl(url.href);
+      linkError = '';
+    } catch (error) {
+      linkError = `Could not open link: ${String(error)}`;
+    }
+  }
+</script>
+
+<article
+  class:user={message.role === 'user'}
+  class:assistant={message.role === 'assistant'}
+  class="message"
+  class:search-target={highlighted}
+  data-message-id={message.id}
+  tabindex="-1"
+>
+  <span class="sr-only">{message.role === 'user' ? 'You' : 'Assistant'}</span>
+  {#if highlighted}<span class="search-match-label">Search match</span>{/if}
+  <MarkdownContent
+    content={message.content || (streaming ? '…' : '')}
+    citations={message.web?.citations ?? []}
+    sources={message.web?.sources ?? []}
+    {streaming}
+  />
+  {#if message.attachments?.length}<div
+      class="attachment-list sent-attachments"
+      aria-label="Message attachments"
+    >
+      {#each message.attachments as attachment (attachment.id)}<AttachmentCard
+          {attachment}
+        />{/each}
+    </div>{/if}
+  {#if linkError}<p class="error small" role="alert">{linkError}</p>{/if}
+  {#if message.error}<p class="error small">{message.error}</p>{/if}
+  {#if message.role === 'assistant' && message.web?.used}
+    <div class="message-web-meta">
+      {#if sources.length}<button
+          class="subtle"
+          type="button"
+          aria-expanded={sourcesOpen}
+          onclick={() => (sourcesOpen = !sourcesOpen)}>Sources · {sources.length}</button
+        >{/if}
+    </div>
+    {#if sourcesOpen}
+      <div class="message-sources" onclick={markdownClick} role="presentation">
+        <ol aria-label="Web sources">
+          {#each sources as source (source.url)}<li value={source.number}>
+              <a href={source.url} data-web-citation="true">{source.title}</a>
+              {#if source.title !== source.hostname}<span> — {source.hostname}</span>{/if}<small>
+                · {source.cited ? 'Cited' : 'Consulted'}</small
+              >
+            </li>{/each}
+        </ol>
+      </div>
+    {/if}
+  {/if}
+  {#if message.web?.warning}<p class="hint citation-warning">{message.web.warning}</p>{/if}
+  <div class="message-foot">
+    <div class="message-actions" aria-label="Message actions">
+      <button class="subtle" type="button" onclick={copy} disabled={!message.content}
+        ><Icon name="copy" />Copy</button
+      >
+      {#if canBranch}<button
+          class="subtle"
+          type="button"
+          disabled={branchDisabled}
+          onclick={onBranch}><Icon name="branch" />Branch from here</button
+        >{/if}
+      {#if message.role === 'assistant'}<button
+          class="subtle"
+          type="button"
+          aria-expanded={detailsOpen}
+          onclick={() => (detailsOpen = !detailsOpen)}>Request details</button
+        >{/if}
+    </div>
+    <div class="message-foot-route">
+      <time datetime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}
+        >{new Date(message.createdAt).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}</time
+      >
+      {#if message.modelId}<span title={message.modelId}>
+          {modelName} via {providerName(message.providerId ?? 'openrouter')}
+        </span>{/if}
+      {#if !message.historyCopy && message.role === 'assistant'}
+        {#if message.costSource === 'provider-reported' && message.reportedCostUsd !== null}
+          <span>{formatUsd(message.reportedCostUsd)} reported{partialCost}</span>
+        {:else if message.costSource === 'local-estimate' && message.estimatedCostUsd !== null}
+          <span title={estimateTitle}
+            >~{formatUsd(message.estimatedCostUsd)} estimated{partialCost}</span
+          >
+        {:else if message.costSource === 'mixed-accounted' && message.costUsd !== null}
+          <span
+            title={`${formatUsd(message.reportedCostUsd ?? 0)} reported · ~${formatUsd(message.estimatedCostUsd ?? 0)} estimated`}
+            >{formatUsd(message.costUsd)} accounted{partialCost}</span
+          >
+        {:else if message.status === 'complete'}<span>Cost unknown</span>{/if}
+        {#if message.status !== 'complete'}<span>{message.status}</span>{/if}
+      {/if}
+      {#if message.web?.used}<span>· Web</span>{/if}
+      {#if explainCost}<button
+          class="subtle"
+          type="button"
+          aria-expanded={detailsOpen}
+          onclick={() => (detailsOpen = !detailsOpen)}>Cost details</button
+        >{/if}
+    </div>
+    {#if message.role === 'assistant' && detailsOpen}<div
+        class="request-details"
+        role="region"
+        aria-label="Request details"
+      >
+        <p>
+          {providerName(message.providerId ?? 'openrouter')} · {message.modelId ?? 'Model unknown'}
+        </p>
+        {#if message.historyCopy}<p class="hint">
+            Copied history; this branch incurred no request cost.
+          </p>{:else}
+          {#if message.promptTokens !== null || message.completionTokens !== null}<p
+              title={usageTitle}
+            >
+              {message.promptTokens?.toLocaleString() ?? '?'} in · {message.completionTokens?.toLocaleString() ??
+                '?'} out
+              {#if message.reasoningTokens}
+                · {message.reasoningTokens.toLocaleString()} reasoning (included in output){/if}
+            </p>{/if}
+          {#if message.cachedInputTokens}<p>
+              Cached input: {message.cachedInputTokens.toLocaleString()}
+            </p>{/if}
+          {#if message.cacheWriteInputTokens}<p>
+              Cache-write input: {message.cacheWriteInputTokens.toLocaleString()}
+            </p>{/if}
+          {#if message.serviceTier}<p>Service tier: {message.serviceTier}</p>{/if}
+          {#if message.requestId}<p>Request: {message.requestId}</p>{/if}
+          {#if estimateTitle}<p class="hint">{estimateTitle}</p>{/if}
+          {#if message.costSource === 'mixed-accounted'}<p class="hint">
+              {formatUsd(message.reportedCostUsd ?? 0)} reported · ~{formatUsd(
+                message.estimatedCostUsd ?? 0,
+              )} estimated.
+            </p>{/if}
+          {#if message.web?.used}
+            {#if message.web.cost.includedInReportedTotal}<p class="hint">
+                Web/tool use is included in the reported request total{message.web.cost
+                  .reportedCostUsd == null
+                  ? '; a separate web cost was not supplied'
+                  : ''}.
+              </p>{/if}
+            {#if message.web.cost.reportedCostUsd != null}<p class="hint">
+                Web cost: {formatUsd(message.web.cost.reportedCostUsd)} reported.
+              </p>
+            {:else if message.web.cost.estimatedCostUsd != null}<p class="hint">
+                Web cost: ~{formatUsd(message.web.cost.estimatedCostUsd)} estimated.
+              </p>{/if}
+            {#if message.web.cost.unknown && !message.web.cost.includedInReportedTotal}<p
+                class="hint"
+              >
+                Request accounting may be incomplete; some model or web charges are unknown.
+              </p>{/if}
+          {/if}
+        {/if}
+      </div>{/if}
+  </div>
+  <span class="sr-only" role="status">{copyStatus}</span>
+  {#if copyError}<p class="error small" role="alert">{copyError}</p>{/if}
+</article>

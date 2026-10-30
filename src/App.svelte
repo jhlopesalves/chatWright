@@ -1,0 +1,1041 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { api, errorText } from './lib/api';
+  import type {
+    Assistant,
+    AssistantInput,
+    Conversation,
+    ConversationPatch,
+    Folder,
+    GenerationSettings,
+    Message,
+    Model,
+    ProviderId,
+    Settings,
+    StreamEvent,
+    UsageSummary,
+    OpenrouterSearchEngine,
+    WebToolLimit,
+  } from './lib/types';
+  import { providerName } from './lib/types';
+  import { createConversationSession } from './lib/conversation-session';
+  import { createUsageRefresh } from './lib/usage-refresh';
+  import { markStartup } from './lib/startup-performance';
+  import { normaliseModelChange, normaliseSettings } from './lib/generation-settings';
+  import ModelPicker from './components/ModelPicker.svelte';
+  import GenerationEditor from './components/GenerationEditor.svelte';
+  import AssistantEditor from './components/AssistantEditor.svelte';
+  import SettingsEditor from './components/SettingsEditor.svelte';
+  import Composer from './components/Composer.svelte';
+  import MessageTimeline from './components/MessageTimeline.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
+  import Icon from './components/Icon.svelte';
+  import { createGenerationController, type SendPhase } from './lib/generation';
+  import { DraftStore } from './lib/drafts';
+  import WebControl from './components/WebControl.svelte';
+  import { supportsWeb, webCompatibilityError } from './lib/web';
+  import { compatibilityError, requiredAttachments, type DraftAttachment } from './lib/attachments';
+  import UsagePanel from './components/UsagePanel.svelte';
+  import Avatar from './components/Avatar.svelte';
+  import Dialog from './components/Dialog.svelte';
+  import ActionDialog from './components/ActionDialog.svelte';
+  import NavigationSidebar from './components/NavigationSidebar.svelte';
+  import ConversationActions from './components/ConversationActions.svelte';
+  import MoveConversationDialog from './components/MoveConversationDialog.svelte';
+  import {
+    applyAppearance,
+    loadAppearance,
+    saveAppearance,
+    defaultAppearance,
+    type AppearancePreferences,
+  } from './lib/appearance';
+  let appearance = { ...defaultAppearance };
+  function changeAppearance(value: AppearancePreferences) {
+    appearance = value;
+    return saveAppearance(value);
+  }
+
+  type ActionRequest = {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive?: boolean;
+    inputLabel?: string;
+    initialValue?: string;
+    requiredPhrase?: string;
+    onDelete?: () => void;
+    resolve: (value: string | null) => void;
+  };
+  let actionDialog: ActionRequest | null = null;
+  function askAction(request: Omit<ActionRequest, 'resolve'>): Promise<string | null> {
+    return new Promise((resolve) => (actionDialog = { ...request, resolve }));
+  }
+  function answerAction(value: string | null) {
+    actionDialog?.resolve(value);
+    actionDialog = null;
+  }
+
+  let settings: Settings = {
+    personalInstructions: '',
+    monthlyBudget: null,
+    hasOpenrouterKey: false,
+    hasOpenaiKey: false,
+    openrouterSearchEngine: 'auto',
+    maxWebToolCalls: 3,
+  };
+  let assistants: Assistant[] = [];
+  let folders: Folder[] = [];
+  let models: Model[] = [];
+  let drawerOpen = false;
+  let narrowViewport = false;
+  let assistantEditor: Assistant | 'new' | null = null;
+  let settingsOpen = false;
+  let usageOpen = false;
+  let conversationSettingsOpen = false;
+  let movingConversation: Conversation | null = null;
+  let conversationSettingsDraft: GenerationSettings = {};
+  let savingConversationSettings = false;
+  let usageConversation: UsageSummary | null = null;
+  let usageDay: UsageSummary | null = null;
+  const monthlyUsage = createUsageRefresh(() => api.usage('month'));
+  const monthlyValue = monthlyUsage.value;
+  const monthlyError = monthlyUsage.error;
+  $: usageMonth = $monthlyValue;
+  let draft = '';
+  let draftAttachments: DraftAttachment[] = [];
+  const draftStore = new DraftStore();
+  const attachmentDrafts = draftStore.attachments;
+  let branching = false;
+  const drafts = draftStore.texts;
+  let quickRoute: [ProviderId, string] | null = null;
+  const generation = createGenerationController(
+    flushDeltas,
+    completeGeneration,
+    (e) => setComposerError(errorText(e)),
+    () => {
+      void tick().then(() => monthlyUsage.refresh());
+    },
+  );
+  const session = createConversationSession(generation.streams, generation.deleted);
+  $: conversations = $session.conversations;
+  $: pendingConversations = $session.pending;
+  $: selectedConversationId = $session.selectedId;
+  $: messages = $session.page.messages;
+  $: messagesLoading = $session.loading;
+  $: targetMessageId = $session.targetId;
+  const phases = generation.phases;
+  $: sendingConversationIds = new Set(
+    [...$phases].filter(([, phase]) => !['idle', 'error'].includes(phase)).map(([id]) => id),
+  );
+  $: currentPhase = selectedConversationId
+    ? ($phases.get(selectedConversationId) ?? 'idle')
+    : 'idle';
+  let composerErrors = new Map<string, string>();
+  $: composerError = selectedConversationId
+    ? (composerErrors.get(selectedConversationId) ?? '')
+    : '';
+  function setComposerError(value: string, id = selectedConversationId) {
+    if (id) composerErrors = new Map(composerErrors).set(id, value);
+  }
+  const catalogueRequests = new Map<ProviderId, number>();
+  let sidebarCollapsed = false;
+  let commandOpen = false;
+  let sidebar: NavigationSidebar;
+  let composer: Composer;
+  let picker: ModelPicker;
+  let conversationSettingsError = '';
+  let error = '';
+  let loading = true;
+  let refreshing = false;
+  const streams = generation.streams;
+  const completedMessageIds = generation.completed;
+  const deletedConversationIds = generation.deleted;
+  let currentWebStatus: string | null = null;
+  let usageDialogRequest = 0;
+  const refreshConversations = session.refresh;
+  function isSending(id: string | null) {
+    return id !== null && sendingConversationIds.has(id);
+  }
+  function markSending(id: string, sending: boolean, phase: SendPhase = 'generating') {
+    generation.phase(id, sending ? phase : 'idle');
+  }
+  function flushDeltas() {
+    if (selectedConversationId) {
+      session.flushStream();
+      currentWebStatus = streams.get(selectedConversationId)?.webStatus ?? null;
+    }
+  }
+  async function completeGeneration(event: StreamEvent) {
+    const result = await api.generationResult(event.conversationId, event.messageId);
+    if (deletedConversationIds.has(event.conversationId)) return;
+    session.reconcile(result);
+    if (selectedConversationId === event.conversationId) {
+      currentWebStatus = null;
+      if (event.error) setComposerError(event.error, event.conversationId);
+    }
+  }
+
+  $: allConversations = [...pendingConversations, ...conversations];
+  $: currentConversation = allConversations.find((c) => c.id === selectedConversationId) ?? null;
+  $: currentPending = pendingConversations.some((chat) => chat.id === selectedConversationId);
+  // Legacy Svelte tracks direct dependencies, not state read inside helper functions.
+  $: currentSending =
+    selectedConversationId !== null && sendingConversationIds.has(selectedConversationId);
+  $: currentFailedTurn =
+    !currentSending &&
+    !$session.page.hasMoreAfter &&
+    messages.some((message) => message.role === 'user') &&
+    (messages.at(-1)?.role === 'user' ||
+      (messages.at(-1)?.role === 'assistant' && messages.at(-1)?.status !== 'complete'));
+  $: currentAssistant = assistants.find((a) => a.id === currentConversation?.assistantId) ?? null;
+  $: selectedModel = models.find(
+    (model) =>
+      model.providerId === currentConversation?.providerId &&
+      model.id === currentConversation?.modelId,
+  );
+  $: requiredInput = [
+    ...$session.page.historyInput,
+    ...requiredAttachments(messages, draftAttachments),
+  ];
+  $: inputError = compatibilityError(selectedModel, requiredInput, currentConversation?.providerId);
+  $: webError = webCompatibilityError(selectedModel, currentConversation?.webMode ?? 'off');
+  $: monthlyWarning =
+    settings.monthlyBudget !== null &&
+    usageMonth !== null &&
+    usageMonth.costUsd >= settings.monthlyBudget * 0.8;
+
+  async function loadAll() {
+    try {
+      const [
+        loadedSettings,
+        loadedAssistants,
+        loadedConversations,
+        loadedFolders,
+        loadedModels,
+        loadedRoute,
+      ] = await Promise.all([
+        api.settings(),
+        api.assistants(),
+        api.conversations(),
+        api.folders(),
+        api.models(),
+        api.quickChatRoute(),
+      ]);
+      settings = loadedSettings;
+      assistants = loadedAssistants;
+      folders = loadedFolders;
+      models = loadedModels;
+      quickRoute = loadedRoute;
+      session.initialise(loadedConversations);
+      const mostRecent = loadedConversations.find((conversation) => !conversation.archived);
+      loading = false;
+      void tick().then(() => {
+        markStartup('shell-mounted');
+        markStartup('local-navigation-ready');
+      });
+      if (mostRecent) void openConversation(mostRecent.id).catch((e) => (error = errorText(e)));
+      const providerRefreshes: Promise<void>[] = [];
+      if (!settings.hasOpenrouterKey && !settings.hasOpenaiKey) settingsOpen = true;
+      else {
+        for (const provider of ['openrouter', 'openai'] as const) {
+          const configured =
+            provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey;
+          const cached = models.filter((model) => model.providerId === provider);
+          const stale =
+            !cached.length ||
+            cached.some(
+              (model) =>
+                !Number.isFinite(Date.parse(model.fetchedAt)) ||
+                Date.now() - Date.parse(model.fetchedAt) > 86_400_000,
+            );
+          if (configured && stale) providerRefreshes.push(refreshModels(provider));
+        }
+      }
+      void Promise.allSettled(providerRefreshes).then(() =>
+        markStartup('provider-refresh-settled'),
+      );
+      void monthlyUsage.refresh();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      loading = false;
+    }
+  }
+  onMount(() => {
+    narrowViewport = window.innerWidth <= 700;
+    appearance = loadAppearance();
+    applyAppearance(appearance);
+    try {
+      sidebarCollapsed = localStorage.getItem('personal-chat-sidebar-collapsed') === 'true';
+    } catch {
+      /* Session preference only. */
+    }
+    void generation
+      .start()
+      .then(loadAll)
+      .catch((e) => {
+        error = errorText(e);
+        loading = false;
+      });
+    return () => {
+      generation.dispose();
+      session.dispose();
+      monthlyUsage.dispose();
+      rememberDraft();
+      draftStore.dispose();
+    };
+  });
+  async function openConversation(id: string, messageId: string | null = null) {
+    rememberDraft();
+    draft = drafts.get(id) ?? '';
+    draftAttachments = attachmentDrafts.get(id) ?? [];
+    drawerOpen = false;
+    currentWebStatus = streams.get(id)?.webStatus ?? null;
+    await session.open(id, messageId);
+    await tick();
+    markStartup('selected-conversation-interactive');
+  }
+  function rememberDraft() {
+    if (selectedConversationId) {
+      draftStore.remember(selectedConversationId, draft, draftAttachments);
+    }
+  }
+  async function refreshModels(providerId: ProviderId) {
+    const request = (catalogueRequests.get(providerId) ?? 0) + 1;
+    catalogueRequests.set(providerId, request);
+    refreshing = true;
+    error = '';
+    try {
+      const refreshed = await api.refreshModels(providerId);
+      if (catalogueRequests.get(providerId) === request)
+        models = [
+          ...models.filter((model) => model.providerId !== providerId),
+          ...refreshed.filter((model) => model.providerId === providerId),
+        ];
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      refreshing = false;
+    }
+  }
+  async function saveSettings(
+    instructions: string,
+    budget: number | null,
+    openrouterKey: string | null,
+    openaiKey: string | null,
+    openrouterSearchEngine: OpenrouterSearchEngine,
+    maxWebToolCalls: WebToolLimit,
+  ) {
+    settings = await api.saveSettings(
+      instructions,
+      budget,
+      openrouterKey,
+      openaiKey,
+      openrouterSearchEngine,
+      maxWebToolCalls,
+    );
+    settingsOpen = false;
+    if (settings.hasOpenrouterKey && !models.some((m) => m.providerId === 'openrouter'))
+      await refreshModels('openrouter');
+    if (settings.hasOpenaiKey && !models.some((m) => m.providerId === 'openai'))
+      await refreshModels('openai');
+    await monthlyUsage.refresh();
+  }
+  async function saveAssistant(input: AssistantInput) {
+    await api.saveAssistant(input);
+    assistants = await api.assistants();
+    assistantEditor = null;
+  }
+  async function removeAssistant(assistant: Assistant, withConversations = false) {
+    const linkedIds = conversations
+      .filter((chat) => chat.assistantId === assistant.id)
+      .map((chat) => chat.id);
+    const linked = linkedIds.length;
+    const pendingCount = pendingConversations.filter(
+      (chat) => chat.assistantId === assistant.id,
+    ).length;
+    const selectedWasLinked = currentConversation?.assistantId === assistant.id;
+    if (withConversations) {
+      const phrase = `DELETE ${assistant.name}`;
+      if (
+        (await askAction({
+          title: 'Delete assistant and chats',
+          description: `This permanently deletes ${assistant.name}, ${linked} saved conversation(s), their messages, and ${pendingCount} unsaved chat(s).`,
+          confirmLabel: 'Delete assistant and chats',
+          destructive: true,
+          inputLabel: 'Confirmation phrase',
+          requiredPhrase: phrase,
+        })) !== phrase
+      )
+        return;
+    } else if (
+      (await askAction({
+        title: 'Delete assistant',
+        description: `Delete assistant “${assistant.name}”? Its ${linked} conversation(s) will become ordinary chats and keep their messages.`,
+        confirmLabel: 'Delete assistant, keep chats',
+        destructive: true,
+      })) === null
+    )
+      return;
+    try {
+      if (withConversations) await api.deleteAssistantWithConversations(assistant.id);
+      else await api.deleteAssistant(assistant.id);
+      const removedIds = session.assistantRemoved(assistant.id, withConversations);
+      if (withConversations) {
+        for (const id of removedIds) {
+          markSending(id, false);
+          draftStore.delete(id);
+        }
+        if (selectedWasLinked) {
+          draft = '';
+          draftAttachments = [];
+        }
+      }
+      assistants = await api.assistants();
+      await refreshConversations();
+      assistantEditor = null;
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  async function newConversation(assistantId: string | null = null) {
+    try {
+      const assistant = assistants.find((item) => item.id === assistantId);
+      if (assistantId && !assistant) throw new Error('Assistant no longer exists');
+      const configured = (id: ProviderId) =>
+        id === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey;
+      const preferred =
+        quickRoute &&
+        configured(quickRoute[0]) &&
+        models.some((m) => m.providerId === quickRoute![0] && m.id === quickRoute![1])
+          ? quickRoute
+          : null;
+      const fallback = models.find((m) => configured(m.providerId));
+      if (!assistantId && !preferred && !fallback) {
+        settingsOpen = true;
+        error = 'Configure a provider and refresh its models to start a new chat.';
+        return;
+      }
+      const route: [ProviderId, string] = assistant
+        ? [assistant.providerId, assistant.modelId]
+        : (preferred ?? [fallback!.providerId, fallback!.id]);
+      const id = session.newChat({
+        assistantId,
+        folderId: null,
+        webMode: 'off',
+        providerId: route[0],
+        modelId: route[1],
+        generationSettings: normaliseSettings(
+          structuredClone(assistant?.generationSettings ?? {}),
+          models.find((model) => model.providerId === route[0] && model.id === route[1]),
+        ),
+      });
+      await openConversation(id);
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  async function patchConversation(id: string, patch: ConversationPatch) {
+    try {
+      const previous = allConversations.find((chat) => chat.id === id);
+      if (previous && (patch.providerId !== undefined || patch.modelId !== undefined)) {
+        const provider = patch.providerId ?? previous.providerId;
+        const modelId = patch.modelId ?? previous.modelId;
+        patch = {
+          ...patch,
+          generationSettings: normaliseModelChange(
+            previous.generationSettings,
+            models.find(
+              (model) => model.providerId === previous.providerId && model.id === previous.modelId,
+            ),
+            models.find((model) => model.providerId === provider && model.id === modelId),
+          ),
+        };
+      }
+      const updated = await session.patch(id, patch);
+      if (!updated.assistantId) quickRoute = [updated.providerId, updated.modelId];
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  async function moveConversation(id: string, folderId: string | null) {
+    await session.patch(id, { folderId });
+  }
+  function editConversationSettings(conversation: Conversation) {
+    conversationSettingsError = '';
+    conversationSettingsDraft = structuredClone(conversation.generationSettings);
+    conversationSettingsOpen = true;
+  }
+  $: conversationSettingsDirty =
+    !!currentConversation &&
+    JSON.stringify(conversationSettingsDraft) !==
+      JSON.stringify(currentConversation.generationSettings);
+  async function saveConversationSettings() {
+    if (!currentConversation) return;
+    savingConversationSettings = true;
+    try {
+      await session.patch(currentConversation.id, {
+        generationSettings: structuredClone(conversationSettingsDraft),
+      });
+      conversationSettingsOpen = false;
+    } catch (e) {
+      conversationSettingsError = errorText(e);
+    } finally {
+      savingConversationSettings = false;
+    }
+  }
+  async function renameConversation(c: Conversation) {
+    const title = await askAction({
+      title: 'Rename conversation',
+      description: 'Choose a title for this conversation.',
+      confirmLabel: 'Rename',
+      inputLabel: 'Conversation title',
+      initialValue: c.title,
+    });
+    if (title?.trim()) await patchConversation(c.id, { title: title.trim() });
+  }
+  async function removeConversation(c: Conversation) {
+    if (
+      (await askAction({
+        title: pendingConversations.some((chat) => chat.id === c.id)
+          ? 'Discard unsaved chat'
+          : 'Delete conversation',
+        description: pendingConversations.some((chat) => chat.id === c.id)
+          ? 'Discard this unsaved chat and its draft?'
+          : `Delete “${c.title}” and its messages?`,
+        confirmLabel: pendingConversations.some((chat) => chat.id === c.id)
+          ? 'Discard chat'
+          : 'Delete conversation',
+        destructive: true,
+      })) === null
+    )
+      return;
+    try {
+      const wasSelected = selectedConversationId === c.id;
+      await session.remove(c.id);
+      markSending(c.id, false);
+      if (wasSelected) {
+        draft = '';
+        draftAttachments = [];
+      }
+      draftStore.delete(c.id);
+      composerErrors.delete(c.id);
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  async function addFolder() {
+    const name = await askAction({
+      title: 'New folder',
+      description: 'Create a folder for conversations.',
+      confirmLabel: 'Create folder',
+      inputLabel: 'Folder name',
+    });
+    if (!name?.trim()) return;
+    try {
+      await api.saveFolder(name.trim());
+      folders = await api.folders();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  async function folderAction(folder: Folder) {
+    const name = await askAction({
+      title: 'Folder',
+      description: 'Rename this folder or delete it.',
+      confirmLabel: 'Rename folder',
+      inputLabel: 'Folder name',
+      initialValue: folder.name,
+      onDelete: () => removeFolder(folder),
+    });
+    if (name === null) return;
+    try {
+      await api.saveFolder(name.trim(), folder.id);
+      folders = await api.folders();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  async function removeFolder(folder: Folder) {
+    if (
+      (await askAction({
+        title: 'Delete folder',
+        description: `Delete folder “${folder.name}”? Conversations will become unfiled.`,
+        confirmLabel: 'Delete folder',
+        destructive: true,
+      })) === null
+    )
+      return;
+    try {
+      await api.deleteFolder(folder.id);
+      session.folderRemoved(folder.id);
+      await refreshConversations();
+      folders = await api.folders();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+  function clearSentDraft(id: string, attachments: DraftAttachment[], sentText: string) {
+    const remaining = draftStore.consumeSent(id, sentText, attachments);
+    if (selectedConversationId === id) {
+      draft = remaining.text;
+      draftAttachments = remaining.attachments;
+    }
+  }
+
+  async function branchFrom(message: Message) {
+    if (
+      !selectedConversationId ||
+      currentSending ||
+      currentPending ||
+      message.status !== 'complete' ||
+      branching
+    )
+      return;
+    branching = true;
+    error = '';
+    try {
+      rememberDraft();
+      const branch = await session.branch(selectedConversationId, message.id);
+      draft = drafts.get(branch.id) ?? '';
+      draftAttachments = attachmentDrafts.get(branch.id) ?? [];
+      drawerOpen = false;
+      currentWebStatus = null;
+      void monthlyUsage.refresh();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      branching = false;
+    }
+  }
+  async function send(retry = false) {
+    if (!selectedConversationId || isSending(selectedConversationId)) return;
+    const sentText = draft;
+    const content = draft.trim();
+    const files = retry ? [] : [...draftAttachments];
+    if (!retry && !content && !files.length) return;
+    const compatibility = compatibilityError(
+      selectedModel,
+      [...$session.page.historyInput, ...requiredAttachments(messages, files)],
+      currentConversation?.providerId,
+    );
+    if (compatibility) {
+      setComposerError(compatibility);
+      return;
+    }
+    const webCompatibility = webCompatibilityError(
+      selectedModel,
+      currentConversation?.webMode ?? 'off',
+    );
+    if (webCompatibility) {
+      setComposerError(webCompatibility);
+      return;
+    }
+    rememberDraft();
+    await generation.send(
+      {
+        id: selectedConversationId,
+        content,
+        sentText,
+        files,
+        retry,
+        pending: pendingConversations.find((chat) => chat.id === selectedConversationId),
+      },
+      {
+        session,
+        consumeDraft: clearSentDraft,
+        onError: (value, id) => {
+          setComposerError(value, id);
+          if (value && selectedConversationId === id) currentWebStatus = null;
+        },
+        onRoute: (conversation) => {
+          if (!conversation.assistantId)
+            quickRoute = [conversation.providerId, conversation.modelId];
+        },
+      },
+    );
+  }
+  let usageError = '';
+  async function showUsage() {
+    const request = ++usageDialogRequest;
+    const conversationId = selectedConversationId;
+    usageOpen = true;
+    usageError = '';
+    try {
+      const [conversation, day] = await Promise.all([
+        conversationId ? api.usage('conversation', conversationId) : Promise.resolve(null),
+        api.usage('day'),
+        monthlyUsage.refresh(),
+      ]);
+      if (request !== usageDialogRequest || conversationId !== selectedConversationId) return;
+      usageConversation = conversation;
+      usageDay = day;
+    } catch (e) {
+      if (request === usageDialogRequest) usageError = errorText(e);
+    }
+  }
+  async function stopGeneration() {
+    const id = selectedConversationId;
+    if (!id) return;
+    try {
+      await api.stop(id);
+    } catch (e) {
+      setComposerError(errorText(e), id);
+    }
+  }
+  function toggleSidebar() {
+    if (window.matchMedia?.('(max-width: 700px)').matches) drawerOpen = !drawerOpen;
+    else {
+      sidebarCollapsed = !sidebarCollapsed;
+      try {
+        localStorage.setItem('personal-chat-sidebar-collapsed', String(sidebarCollapsed));
+      } catch {
+        /* Session-only fallback. */
+      }
+    }
+  }
+  async function searchChats() {
+    if (window.matchMedia?.('(max-width: 700px)').matches) drawerOpen = true;
+    else sidebarCollapsed = false;
+    await tick();
+    sidebar?.openSearch();
+  }
+  function command(id: string) {
+    if (id === 'new') void newConversation();
+    else if (id === 'search') void searchChats();
+    else if (id === 'sidebar') toggleSidebar();
+    else if (id === 'composer') composer?.focus();
+    else if (id === 'model') void picker?.show();
+    else if (id === 'web' && currentConversation && !currentSending)
+      void patchConversation(currentConversation.id, {
+        webMode: currentConversation.webMode === 'auto' ? 'off' : 'auto',
+      });
+    else if (id === 'settings') settingsOpen = true;
+    else if (id === 'usage') void showUsage();
+  }
+  function shortcut(event: KeyboardEvent) {
+    if (
+      !(event.ctrlKey || event.metaKey) ||
+      event.altKey ||
+      event.isComposing ||
+      event.keyCode === 229
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if (commandOpen && key !== 'k') return;
+    if (document.querySelector('[role="dialog"]') && !commandOpen) return;
+    if (key === 'k' && !event.shiftKey) {
+      event.preventDefault();
+      commandOpen = !commandOpen;
+    } else if (key === 'b' && !event.shiftKey) {
+      event.preventDefault();
+      toggleSidebar();
+    } else if (key === 'f' && event.shiftKey) {
+      event.preventDefault();
+      void searchChats();
+    } else if (
+      key === 'n' &&
+      !event.shiftKey &&
+      !(
+        event.target instanceof HTMLElement &&
+        event.target.closest('input, textarea, [contenteditable="true"]')
+      )
+    ) {
+      event.preventDefault();
+      void newConversation();
+    }
+  }
+</script>
+
+<svelte:window
+  onkeydown={shortcut}
+  onresize={() => {
+    narrowViewport = window.innerWidth <= 700;
+    if (!narrowViewport) drawerOpen = false;
+  }}
+/>
+{#if commandOpen}<CommandPalette
+    onClose={() => (commandOpen = false)}
+    onExecute={command}
+    chatAvailable={!!currentConversation}
+    webAvailable={!!currentConversation &&
+      !currentSending &&
+      (supportsWeb(selectedModel) || currentConversation.webMode === 'auto')}
+  />{/if}
+{#if loading}<div class="loading">Opening Personal Chat…</div>{:else}
+  <div class="app-shell" class:sidebar-collapsed={sidebarCollapsed}>
+    <NavigationSidebar
+      bind:this={sidebar}
+      collapsed={sidebarCollapsed}
+      onToggle={toggleSidebar}
+      {assistants}
+      {folders}
+      conversations={allConversations}
+      {selectedConversationId}
+      {drawerOpen}
+      onClose={() => (drawerOpen = false)}
+      onNewChat={() => newConversation()}
+      onNewAssistant={() => (assistantEditor = 'new')}
+      onEditAssistant={(assistant) => (assistantEditor = assistant)}
+      onNewAssistantChat={(assistantId) => newConversation(assistantId)}
+      onNewFolder={addFolder}
+      onFolderAction={folderAction}
+      onSelectConversation={(id, messageId) =>
+        openConversation(id, messageId).catch((e) => (error = errorText(e)))}
+      onUsage={showUsage}
+      onSettings={() => (settingsOpen = true)}
+    />
+    {#if drawerOpen}<button
+        class="drawer-shade mobile-only"
+        aria-label="Close navigation"
+        onclick={() => (drawerOpen = false)}
+      ></button>{/if}
+    <main class="chat-area" inert={drawerOpen}>
+      {#if currentConversation}
+        <header class="chat-header">
+          <button
+            class="icon-button"
+            onclick={toggleSidebar}
+            aria-label="Toggle navigation"
+            aria-controls="navigation-sidebar"
+            aria-expanded={narrowViewport ? drawerOpen : !sidebarCollapsed}
+            ><Icon name="sidebar" /></button
+          >
+          <div class="chat-heading">
+            <strong>{currentConversation.title}</strong>
+            <div class="chat-context">
+              <ModelPicker
+                bind:this={picker}
+                {models}
+                {requiredInput}
+                webMode={currentConversation.webMode ?? 'off'}
+                providerId={currentConversation.providerId}
+                modelId={currentConversation.modelId}
+                onSelect={(providerId, modelId) =>
+                  patchConversation(currentConversation!.id, { providerId, modelId })}
+              />
+              <button
+                class="icon-button"
+                title="Model settings"
+                aria-label="Model settings"
+                onclick={() => editConversationSettings(currentConversation!)}
+                ><Icon name="settings" /></button
+              >
+              <WebControl
+                mode={currentConversation.webMode ?? 'off'}
+                model={selectedModel}
+                disabled={currentSending}
+                onChange={(webMode) => patchConversation(currentConversation!.id, { webMode })}
+              />
+            </div>
+            {#if currentPending}<small
+                >Unsaved{currentAssistant ? ` · ${currentAssistant.name}` : ''}</small
+              >{/if}
+          </div>
+          <ConversationActions
+            conversation={currentConversation}
+            pending={currentPending}
+            onRename={() => renameConversation(currentConversation!)}
+            onPin={() =>
+              patchConversation(currentConversation!.id, { pinned: !currentConversation!.pinned })}
+            onArchive={() =>
+              patchConversation(currentConversation!.id, {
+                archived: !currentConversation!.archived,
+              })}
+            onMove={() => (movingConversation = currentConversation)}
+            onDelete={() => removeConversation(currentConversation!)}
+          />
+        </header>
+        {#if currentConversation.branchedFromConversationId || messages.some((message) => message.historyCopy)}
+          <p class="branch-provenance">
+            Branched from “{conversations.find(
+              (chat) => chat.id === currentConversation?.branchedFromConversationId,
+            )?.title ?? 'a previous conversation'}”{!$session.page.hasMoreAfter &&
+            messages.filter((message) => message.historyCopy).at(-1)?.createdAt
+              ? ` · ${new Date(messages.filter((message) => message.historyCopy).at(-1)!.createdAt).toLocaleString()}`
+              : ''}
+          </p>
+        {/if}
+        <MessageTimeline
+          {messages}
+          {models}
+          conversationId={currentConversation.id}
+          loading={messagesLoading}
+          sending={currentSending}
+          {branching}
+          pending={currentPending}
+          failedTurn={currentFailedTurn}
+          {targetMessageId}
+          hasMoreBefore={$session.page.hasMoreBefore}
+          hasMoreAfter={$session.page.hasMoreAfter}
+          loadingBefore={$session.loadingBefore}
+          loadingAfter={$session.loadingAfter}
+          historyError={$session.historyError}
+          onLoadBefore={() => session.loadMore('before')}
+          onLoadAfter={() => session.loadMore('after')}
+          onLatest={() =>
+            session.latest().catch((e) => {
+              error = errorText(e);
+            })}
+          onBranch={branchFrom}
+          onRetry={() => send(true)}
+        >
+          <div slot="empty" class="empty-chat">
+            {#if currentAssistant}<Avatar
+                value={currentAssistant.avatar}
+                fallback={currentAssistant.name}
+                large
+              />{/if}
+            <h2>{currentAssistant?.name ?? 'New chat'}</h2>
+            <p>
+              {currentAssistant?.description ||
+                `${selectedModel?.name ?? currentConversation.modelId} · ${providerName(currentConversation.providerId)}`}
+            </p>
+            <p class="hint">
+              Attach a file with the composer{supportsWeb(selectedModel)
+                ? ' · Enable Web Auto for current information'
+                : ''}
+            </p>
+          </div>
+        </MessageTimeline>
+        <div class="composer-wrap">
+          {#if monthlyWarning}<div class="budget-warning">
+              Accounted monthly cost is approaching or above your ${settings.monthlyBudget?.toFixed(
+                2,
+              )} budget.{usageMonth?.estimatedCostUsd
+                ? ' Includes local estimates.'
+                : ''}{usageMonth?.unknownCostCount
+                ? ' Requests with unknown cost are excluded.'
+                : ''}
+              <button onclick={showUsage}>View usage</button>
+            </div>{/if}
+          {#if inputError}<p class="error small" role="alert">{inputError}</p>{/if}
+          {#if webError}<p class="error small" role="alert">{webError}</p>{/if}
+          {#if composerError}<p class="error small" role="alert">{composerError}</p>{/if}
+          <Composer
+            bind:this={composer}
+            value={draft}
+            attachments={draftAttachments}
+            conversationId={currentConversation.id}
+            phase={currentPhase}
+            webStatus={currentWebStatus}
+            blocked={!!inputError || !!webError || messagesLoading}
+            placeholder={`Message ${currentAssistant?.name ?? 'assistant'}…`}
+            textSize={appearance.textSize}
+            onChange={(value, files) => {
+              draft = value;
+              draftAttachments = files;
+              rememberDraft();
+            }}
+            onSend={() => send()}
+            onStop={stopGeneration}
+            onError={setComposerError}
+          />
+        </div>
+      {:else}
+        <div class="welcome">
+          <button
+            class="icon-button"
+            onclick={toggleSidebar}
+            aria-label="Toggle navigation"
+            aria-controls="navigation-sidebar"
+            aria-expanded={narrowViewport ? drawerOpen : !sidebarCollapsed}
+            ><Icon name="sidebar" /></button
+          >
+          <h2>Choose a conversation</h2>
+          <p>Or start a new chat.</p>
+          <button class="primary" onclick={() => newConversation()}>New chat</button>
+        </div>
+      {/if}
+    </main>
+  </div>
+{/if}
+{#if error}<div class="toast-error" role="alert">
+    <span>{error}</span><button onclick={() => (error = '')} aria-label="Dismiss error"
+      ><Icon name="close" /></button
+    >
+  </div>{/if}
+{#if assistantEditor}<AssistantEditor
+    assistant={assistantEditor === 'new' ? null : assistantEditor}
+    {models}
+    onSave={saveAssistant}
+    onDelete={(assistant) => removeAssistant(assistant)}
+    onDeleteWithConversations={(assistant) => removeAssistant(assistant, true)}
+    onClose={() => (assistantEditor = null)}
+  />{/if}
+{#if settingsOpen}<SettingsEditor
+    {settings}
+    {models}
+    {appearance}
+    onAppearanceChange={changeAppearance}
+    onSave={saveSettings}
+    onRefresh={async (providerId) => {
+      await refreshModels(providerId);
+      if (error) throw new Error(error);
+    }}
+    onClose={() => (settingsOpen = false)}
+  />{/if}
+{#if usageOpen}<UsagePanel
+    conversation={usageConversation}
+    day={usageDay}
+    month={usageMonth}
+    budget={settings.monthlyBudget}
+    {models}
+    error={usageError || $monthlyError}
+    onClose={() => {
+      usageOpen = false;
+      usageDialogRequest++;
+    }}
+  />{/if}
+{#if conversationSettingsOpen && currentConversation}
+  <Dialog
+    title="Conversation model settings"
+    dirty={conversationSettingsDirty}
+    onClose={() => (conversationSettingsOpen = false)}
+  >
+    <p class="hint">Changes here affect this conversation only.</p>
+    <GenerationEditor
+      settings={conversationSettingsDraft}
+      model={models.find(
+        (m) =>
+          m.providerId === currentConversation?.providerId && m.id === currentConversation?.modelId,
+      )}
+      onChange={(value: GenerationSettings) => (conversationSettingsDraft = value)}
+    />
+    {#if conversationSettingsError}<p class="error" role="alert">
+        {conversationSettingsError}
+      </p>{/if}
+    <div slot="footer" let:close>
+      <button class="secondary" onclick={close}>Cancel</button>
+      <button
+        class="primary"
+        disabled={savingConversationSettings}
+        onclick={saveConversationSettings}>Save</button
+      >
+    </div>
+  </Dialog>
+{/if}
+{#if movingConversation}<MoveConversationDialog
+    conversation={movingConversation}
+    {folders}
+    onMove={moveConversation}
+    onClose={() => (movingConversation = null)}
+  />{/if}
+{#if actionDialog}<ActionDialog
+    title={actionDialog.title}
+    description={actionDialog.description}
+    confirmLabel={actionDialog.confirmLabel}
+    destructive={actionDialog.destructive ?? false}
+    inputLabel={actionDialog.inputLabel ?? null}
+    initialValue={actionDialog.initialValue ?? ''}
+    requiredPhrase={actionDialog.requiredPhrase ?? null}
+    onDelete={actionDialog.onDelete
+      ? () => {
+          const next = actionDialog?.onDelete;
+          answerAction(null);
+          next?.();
+        }
+      : undefined}
+    onCancel={() => answerAction(null)}
+    onConfirm={(value) => answerAction(value)}
+  />{/if}

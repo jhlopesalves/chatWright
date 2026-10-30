@@ -1,0 +1,126 @@
+.markdown {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown pre {
+  overflow: auto;
+  background: #17202a;
+  color: #e8eef4;
+  padding: 14px;
+  border-radius: var(--radius-medium);
+  font-size: 0.86em;
+  line-height: 1.5;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  line-height: 1.3;
+  margin: 1.1em 0 0.5em;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.5em;
+}
+.markdown a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.markdown .code-block {
+  margin: 1em 0;
+  border-radius: var(--radius-medium);
+  overflow: hidden;
+  background: #17202a;
+  border: 0;
+}
+.markdown .code-block figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px var(--space-3);
+  color: #cbd8e3;
+  font-size: var(--text-meta);
+  border-bottom: 0;
+}
+.markdown .code-block pre {
+  margin: 0;
+  border-radius: 0;
+}
+.markdown .code-copy {
+  border: 1px solid #607080;
+  background: transparent;
+  color: #e8eef4;
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-small);
+}
+.markdown .hljs-keyword,
+.markdown .hljs-selector-tag,
+.markdown .hljs-literal {
+  color: #c9a7f4;
+}
+.markdown .hljs-string,
+.markdown .hljs-attr {
+  color: #a9d7a2;
+}
+.markdown .hljs-number,
+.markdown .hljs-built_in {
+  color: #f3c585;
+}
+.markdown .hljs-comment,
+.markdown .hljs-quote {
+  color: #9aaaba;
+}
+.markdown .hljs-title,
+.markdown .hljs-function {
+  color: #91c8ee;
+}
+.markdown code:not(pre code) {
+  background: var(--surface2);
+  padding: 2px 4px;
+  border-radius: var(--radius-small);
+}
+.markdown blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 14px;
+  color: var(--muted);
+  margin-left: 0;
+}
+.markdown table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+.markdown th,
+.markdown td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+}
+
+.markdown p {
+  margin-bottom: 0.9em;
+}
+.markdown h1 {
+  font-size: 1.65em;
+}
+.markdown h2 {
+  font-size: 1.35em;
+}
+.markdown h3 {
+  font-size: 1.15em;
+}
+.markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--space-2) 0;
+  max-width: 100%;
+}
+.markdown .math-error,
+.markdown .math-source {
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.message.user .markdown {
+  line-height: 1.55;
+}

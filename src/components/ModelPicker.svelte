@@ -1,0 +1,220 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import ModelDetails from './ModelDetails.svelte';
+  import Icon from './Icon.svelte';
+  import { compatibilityError } from '../lib/attachments';
+  import type { Attachment } from '../lib/types';
+  import { providerName, type Model, type ProviderId } from '../lib/types';
+  import { catalogueGroups } from '../lib/model-catalogue';
+  import { modelPrices, tokenLimit } from '../lib/model-catalogue';
+  import { supportsWeb } from '../lib/web';
+  import type { WebMode } from '../lib/types';
+  export let models: Model[];
+  export let requiredInput: Pick<Attachment, 'kind' | 'originalName'>[] = [];
+  export let webMode: WebMode = 'off';
+  export let modelId: string;
+  export let providerId: ProviderId;
+  export let onSelect: (providerId: ProviderId, id: string) => void;
+  let query = '';
+  let recent: string[] = [];
+  let detail: Model | undefined;
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem('personal-chat-recent-models') ?? '[]');
+    if (Array.isArray(saved))
+      recent = saved.filter((value): value is string => typeof value === 'string').slice(0, 8);
+  } catch {
+    /* Optional local preference. */
+  }
+  const routeKey = (model: Model) => `${model.providerId}:${model.id}`;
+  $: recentModels = query.trim()
+    ? []
+    : recent.flatMap((key) => models.filter((model) => routeKey(model) === key));
+  let open = false;
+  let showUnverified = false;
+  let picker: HTMLDivElement;
+  let trigger: HTMLButtonElement;
+  let searchInput: HTMLInputElement;
+  $: selected = models.find((m) => m.providerId === providerId && m.id === modelId);
+  $: groups = catalogueGroups(models, query);
+  $: knownDirect = groups.knownDirect;
+  $: openRouter = groups.openRouter;
+  $: unverifiedDirect = groups.unverifiedDirect;
+  $: available = [
+    ...(providerId === 'openrouter' ? openRouter : knownDirect),
+    ...(providerId === 'openrouter' ? knownDirect : openRouter),
+    ...(query.trim() || showUnverified ? unverifiedDirect : []),
+  ];
+  $: filtered = [
+    ...recentModels,
+    ...available.filter((model) => !recentModels.includes(model)),
+  ].slice(0, 80);
+  export async function show() {
+    open = true;
+    query = '';
+    showUnverified = false;
+    detail = selected;
+    await tick();
+    searchInput?.focus();
+  }
+  async function toggle() {
+    open = !open;
+    query = '';
+    showUnverified = false;
+    if (open) {
+      detail = selected;
+      await tick();
+      searchInput?.focus();
+    }
+  }
+  function close(restoreFocus = false) {
+    open = false;
+    if (restoreFocus) trigger?.focus();
+  }
+  function select(model: Model) {
+    recent = [routeKey(model), ...recent.filter((key) => key !== routeKey(model))].slice(0, 8);
+    try {
+      localStorage.setItem('personal-chat-recent-models', JSON.stringify(recent));
+    } catch {
+      /* Session-only fallback. */
+    }
+    onSelect(model.providerId, model.id);
+    close(true);
+  }
+  function keydown(event: KeyboardEvent) {
+    if (!open || event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === 'Enter' && event.target === searchInput && filtered[0]) {
+      event.preventDefault();
+      select(filtered[0]);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const buttons = [...picker.querySelectorAll<HTMLButtonElement>('.model-results button')];
+      if (!buttons.length) return;
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        event.key === 'ArrowDown'
+          ? index < 0
+            ? 0
+            : (index + 1) % buttons.length
+          : index < 0
+            ? buttons.length - 1
+            : (index - 1 + buttons.length) % buttons.length;
+      buttons[next].focus();
+    }
+  }
+  function focusout(event: FocusEvent) {
+    // WebKit can briefly report no active element during a pointer transition.
+    // A null relatedTarget is inconclusive; the window pointer handler handles
+    // outside clicks without removing a result before its click event arrives.
+    if (
+      open &&
+      event.relatedTarget &&
+      (!(event.relatedTarget instanceof Node) || !picker?.contains(event.relatedTarget))
+    )
+      close();
+  }
+  function outside(event: PointerEvent) {
+    if (open && !picker?.contains(event.target as Node)) close();
+  }
+</script>
+
+<svelte:window onpointerdown={outside} />
+<div class="model-picker" bind:this={picker} onfocusout={focusout}>
+  <button
+    bind:this={trigger}
+    class="model-trigger"
+    type="button"
+    onclick={toggle}
+    aria-haspopup="dialog"
+    aria-expanded={open}
+    title={`${providerName(providerId)} · ${modelId}${selected?.providerId === 'openai' && selected.responsesCompatible !== true ? ' · compatibility unverified' : ''}`}
+  >
+    <span
+      >{selected
+        ? `${providerName(selected.providerId)} · ${selected.name}`
+        : modelId
+          ? `${providerName(providerId)} · ${modelId}`
+          : 'Choose a model'}</span
+    >
+    <Icon name="down" size={14} />
+  </button>
+  {#if open}
+    <div
+      class="model-popover"
+      role="dialog"
+      aria-label="Choose a model"
+      onkeydown={keydown}
+      tabindex="-1"
+    >
+      <input
+        bind:this={searchInput}
+        aria-label="Search models"
+        placeholder="Search models or IDs"
+        bind:value={query}
+      />
+      <p class="model-count">
+        {available.length > filtered.length
+          ? `Showing ${filtered.length} of ${available.length}; refine your search`
+          : `${available.length} displayed models`}
+      </p>
+      {#if !query.trim() && unverifiedDirect.length}<button
+          class="secondary unverified-toggle"
+          type="button"
+          onclick={() => (showUnverified = !showUnverified)}
+          >{showUnverified ? 'Hide' : 'Show'}
+          {unverifiedDirect.length} unverified OpenAI Direct models</button
+        >{/if}
+      <div class="model-results">
+        {#each filtered as model, index (`${model.providerId}:${model.id}`)}
+          {#if index === 0 && recentModels.length}<h3>Recently used</h3>
+          {:else if index === recentModels.length || filtered[index - 1]?.providerId !== model.providerId}<h3
+            >
+              {providerName(model.providerId)}
+            </h3>{/if}
+          <button
+            type="button"
+            class:chosen={model.providerId === providerId && model.id === modelId}
+            aria-pressed={model.providerId === providerId && model.id === modelId}
+            onclick={() => select(model)}
+            onfocus={() => (detail = model)}
+            onpointerenter={() => (detail = model)}
+          >
+            <div class="model-row-heading">
+              <strong>{model.name}</strong>{' '}<span>{providerName(model.providerId)}</span>
+            </div>
+            <div class="model-row-facts">
+              <small
+                >{model.contextLength
+                  ? tokenLimit(model.contextLength)
+                  : 'Context unknown'}{model.metadata?.inputModalities?.includes('image')
+                  ? ' · Image'
+                  : ''}{model.metadata?.inputModalities?.includes('file')
+                  ? ' · PDF'
+                  : ''}{supportsWeb(model) ? ' · Web' : ''}</small
+              ><small
+                >{modelPrices(model)
+                  .filter((price) => / (input|output)$/.test(price))
+                  .join(' / ') || 'Pricing unverified'}</small
+              >
+            </div>
+            {#if model.providerId === 'openai' && model.responsesCompatible !== true}<small
+                class="unknown">Compatibility/pricing unverified</small
+              >{/if}
+            {#if compatibilityError(model, requiredInput)}<small class="unknown"
+                >Incompatible with this conversation’s attachments</small
+              >{/if}
+            {#if webMode === 'auto' && !supportsWeb(model)}<small class="unknown"
+                >Web unavailable for this model/route</small
+              >{/if}
+          </button>
+        {:else}
+          <p class="muted pad">No matching cached models.</p>
+        {/each}
+      </div>
+      {#if detail}<ModelDetails model={detail} />{/if}
+    </div>
+  {/if}
+</div>

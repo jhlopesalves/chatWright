@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "Main chat window", "windows": ["main"], "permissions": ["core:default", "core:event:default", "opener:allow-default-urls"] }

@@ -1,0 +1,168 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import type { DraftAttachment } from '../lib/attachments';
+  import { selectAttachments } from '../lib/attachments';
+  import type { SendPhase } from '../lib/generation';
+  import AttachmentPicker from './AttachmentPicker.svelte';
+  import Icon from './Icon.svelte';
+  export let value = '';
+  export let attachments: DraftAttachment[] = [];
+  export let conversationId: string;
+  export let phase: SendPhase = 'idle';
+  export let webStatus: string | null = null;
+  export let blocked = false;
+  export let placeholder = 'Message assistant…';
+  export let textSize = 'default';
+  export let onChange: (value: string, attachments: DraftAttachment[]) => void;
+  export let onSend: () => void;
+  export let onStop: () => void;
+  export let onError: (value: string) => void;
+  let textarea: HTMLTextAreaElement;
+  let dragDepth = 0;
+  let composing = false;
+  $: busy = !['idle', 'error'].includes(phase);
+  $: preparing = phase === 'preparing_attachments' || phase === 'sending';
+  $: status =
+    phase === 'preparing_attachments'
+      ? 'Preparing attachments…'
+      : phase === 'sending'
+        ? 'Sending…'
+        : phase === 'finalising'
+          ? 'Saving response…'
+          : phase === 'generating'
+            ? webStatus === 'searching'
+              ? 'Searching the web…'
+              : webStatus === 'reading'
+                ? 'Reading sources…'
+                : 'Generating…'
+            : '';
+  function resize() {
+    if (!textarea) return;
+    // Remove the previous height before measuring so deletion/restoration shrinks.
+    textarea.style.height = 'auto';
+    const maximum = parseFloat(getComputedStyle(textarea).maxHeight) || 240;
+    textarea.style.height = `${Math.min(textarea.scrollHeight, maximum)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > maximum ? 'auto' : 'hidden';
+  }
+  $: if (value !== undefined && conversationId && textSize) tick().then(resize);
+  onMount(() => {
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+    // Width changes, not textarea height, drive wrapping. Observe its parent.
+    if (textarea?.parentElement) observer?.observe(textarea.parentElement);
+    resize();
+    return () => observer?.disconnect();
+  });
+  export function focus() {
+    textarea?.focus();
+  }
+  function changed() {
+    onChange(value, attachments);
+    resize();
+  }
+  function addFiles(files: File[]) {
+    if (preparing || !files.length) return;
+    try {
+      attachments = selectAttachments(attachments, files);
+      onChange(value, attachments);
+      onError('');
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function keydown(event: KeyboardEvent) {
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.isComposing &&
+      !composing &&
+      event.keyCode !== 229
+    ) {
+      event.preventDefault();
+      if (!busy && !blocked) onSend();
+    }
+  }
+  function paste(event: ClipboardEvent) {
+    const files = Array.from(event.clipboardData?.items ?? [])
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .flatMap((item, i) => {
+        const file = item.getAsFile();
+        if (!file) return [];
+        const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1];
+        return [
+          new File(
+            [file],
+            `Screenshot-${new Date().toISOString().replace(/[:.]/g, '-')}-${i + 1}.${extension}`,
+            { type: file.type },
+          ),
+        ];
+      });
+    if (files.length) {
+      event.preventDefault();
+      addFiles(files);
+    }
+  }
+</script>
+
+<div
+  class="composer-drop"
+  class:drag-over={dragDepth > 0}
+  role="group"
+  aria-label="Message composer"
+  ondragenter={(e) => {
+    if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+      e.preventDefault();
+      dragDepth++;
+    }
+  }}
+  ondragover={(e) => {
+    if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault();
+  }}
+  ondragleave={() => (dragDepth = Math.max(0, dragDepth - 1))}
+  ondrop={(e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    addFiles(Array.from(e.dataTransfer?.files ?? []));
+  }}
+>
+  {#if status}<p class="generation-status" role="status">{status}</p>{/if}
+  {#if dragDepth > 0}<p class="drop-hint">Drop files to attach</p>{/if}
+  <div class="composer-controls">
+    <AttachmentPicker
+      {attachments}
+      disabled={preparing}
+      onChange={(files) => {
+        attachments = files;
+        onChange(value, files);
+      }}
+      {onError}
+    />
+  </div>
+  <div class="composer">
+    <textarea
+      bind:this={textarea}
+      bind:value
+      oninput={changed}
+      aria-label="Message"
+      {placeholder}
+      rows="1"
+      disabled={preparing}
+      onkeydown={keydown}
+      onpaste={paste}
+      oncompositionstart={() => (composing = true)}
+      oncompositionend={() => (composing = false)}></textarea>
+    {#if phase === 'generating'}<button class="stop" type="button" onclick={onStop}
+        ><Icon name="stop" />Stop</button
+      >
+    {:else}<button
+        class="primary"
+        type="button"
+        disabled={busy || blocked || (!value.trim() && !attachments.length)}
+        onclick={onSend}><Icon name="send" />Send</button
+      >{/if}
+  </div>
+  <small class="composer-hint"
+    >{busy
+      ? 'Draft your next message while the response completes'
+      : 'Enter to send · Shift+Enter for a new line'}</small
+  >
+</div>

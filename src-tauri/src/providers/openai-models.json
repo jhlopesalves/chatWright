@@ -1,0 +1,570 @@
+[
+  {
+    "id": "gpt-6.1-sol",
+    "name": "GPT-6.1 Sol",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "defaultEffort": "medium",
+    "sampling": "never",
+    "pricing": {
+      "input": 2,
+      "cachedInput": 0.1,
+      "cacheWrite": 2.5,
+      "output": 10,
+      "longContext": {
+        "threshold": 272000,
+        "input": 4,
+        "cachedInput": 0.2,
+        "cacheWrite": 5,
+        "output": 15
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-6-astra",
+    "name": "GPT-6 Astra",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "sampling": "never",
+    "pricing": {
+      "input": 10,
+      "cachedInput": 1,
+      "cacheWrite": 12.5,
+      "output": 50,
+      "longContext": {
+        "threshold": 272000,
+        "input": 20,
+        "cachedInput": 2,
+        "cacheWrite": 25,
+        "output": 75
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-6-sol",
+    "name": "GPT-6 Sol",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "defaultEffort": "medium",
+    "sampling": "noneOnly",
+    "pricing": {
+      "input": 2,
+      "cachedInput": 0.2,
+      "cacheWrite": 2.5,
+      "output": 10,
+      "longContext": {
+        "threshold": 272000,
+        "input": 4,
+        "cachedInput": 0.4,
+        "cacheWrite": 5,
+        "output": 15
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-6-luna",
+    "name": "GPT-6 Luna",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "defaultEffort": "medium",
+    "sampling": "noneOnly",
+    "pricing": {
+      "input": 0.1,
+      "cachedInput": 0.01,
+      "cacheWrite": 0.125,
+      "output": 0.5,
+      "longContext": {
+        "threshold": 272000,
+        "input": 0.2,
+        "cachedInput": 0.02,
+        "cacheWrite": 0.25,
+        "output": 0.75
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-5.6-sol",
+    "aliases": [
+      "gpt-5.6"
+    ],
+    "name": "GPT-5.6 Sol",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "defaultEffort": "medium",
+    "sampling": "noneOnly",
+    "pricing": {
+      "input": 4,
+      "cachedInput": 0.4,
+      "cacheWrite": 5,
+      "output": 20,
+      "longContext": {
+        "threshold": 272000,
+        "input": 8,
+        "cachedInput": 0.8,
+        "cacheWrite": 10,
+        "output": 30
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-5.6-terra",
+    "name": "GPT-5.6 Terra",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "defaultEffort": "medium",
+    "sampling": "noneOnly",
+    "pricing": {
+      "input": 2,
+      "cachedInput": 0.2,
+      "cacheWrite": 2.5,
+      "output": 12,
+      "longContext": {
+        "threshold": 272000,
+        "input": 4,
+        "cachedInput": 0.4,
+        "cacheWrite": 5,
+        "output": 18
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-5.6-luna",
+    "name": "GPT-5.6 Luna",
+    "contextLength": 1050000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "defaultEffort": "medium",
+    "sampling": "noneOnly",
+    "pricing": {
+      "input": 0.2,
+      "cachedInput": 0.02,
+      "cacheWrite": 0.25,
+      "output": 1.2,
+      "longContext": {
+        "threshold": 272000,
+        "input": 0.4,
+        "cachedInput": 0.04,
+        "cacheWrite": 0.5,
+        "output": 1.8
+      }
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-5.1",
+    "name": "GPT-5.1",
+    "contextLength": 400000,
+    "maxOutputTokens": 128000,
+    "efforts": [
+      "none",
+      "low",
+      "medium",
+      "high"
+    ],
+    "defaultEffort": "none",
+    "sampling": "never",
+    "pricing": {
+      "input": 1.25,
+      "cachedInput": 0.125,
+      "output": 10
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-4.1",
+    "name": "GPT-4.1",
+    "contextLength": 1047576,
+    "maxOutputTokens": 32768,
+    "sampling": "always",
+    "pricing": {
+      "input": 2,
+      "cachedInput": 0.5,
+      "output": 8
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-4.1-mini",
+    "name": "GPT-4.1 Mini",
+    "contextLength": 1047576,
+    "maxOutputTokens": 32768,
+    "sampling": "always",
+    "pricing": {
+      "input": 0.4,
+      "cachedInput": 0.1,
+      "output": 1.6
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-4.1-nano",
+    "name": "GPT-4.1 Nano",
+    "contextLength": 1047576,
+    "maxOutputTokens": 32768,
+    "sampling": "always",
+    "pricing": {
+      "input": 0.1,
+      "cachedInput": 0.025,
+      "output": 0.4
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": false,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-4o",
+    "name": "GPT-4o",
+    "contextLength": 128000,
+    "maxOutputTokens": 16384,
+    "sampling": "always",
+    "pricing": {
+      "input": 2.5,
+      "cachedInput": 1.25,
+      "output": 10
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": false,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  },
+  {
+    "id": "gpt-4o-mini",
+    "name": "GPT-4o Mini",
+    "contextLength": 128000,
+    "maxOutputTokens": 16384,
+    "sampling": "always",
+    "pricing": {
+      "input": 0.15,
+      "cachedInput": 0.075,
+      "output": 0.6
+    },
+    "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+    "verifiedAt": "2026-09-30",
+    "inputModalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "inputProvenance": {
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+      "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
+      "verifiedAt": "2026-10-01"
+    },
+    "web": {
+      "supportsTools": true,
+      "supportsWebSearch": false,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
+        "verifiedAt": "2026-10-04"
+      }
+    }
+  }
+]
