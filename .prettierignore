@@ -1,0 +1,13 @@
+# Generated files and local working notes
+node_modules/
+dist/
+docs/
+src-tauri/target/
+src-tauri/gen/
+coverage/
+test-results/
+playwright-report/
+
+# Package managers own lockfile formatting.
+pnpm-lock.yaml
+src-tauri/Cargo.lock

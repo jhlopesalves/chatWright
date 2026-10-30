@@ -4,6 +4,7 @@ version = "0.8.1"
 description = "Private local OpenRouter and OpenAI chat client"
 authors = ["Jhonatan"]
 edition = "2021"
+publish = false
 
 [lib]
 name = "personal_chat_lib"

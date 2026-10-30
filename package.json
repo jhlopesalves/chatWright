@@ -9,9 +9,17 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test:frontend": "node --test tests/*.test.mjs && vitest run",
-    "format": "prettier --write src vite.config.ts svelte.config.js index.html",
-    "format:check": "prettier --check src vite.config.ts svelte.config.js index.html",
-    "tauri": "tauri"
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "tauri": "tauri",
+    "format:rust:check": "cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check",
+    "check:rust": "cargo check --locked --manifest-path src-tauri/Cargo.toml",
+    "lint:rust": "cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings",
+    "test:rust": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "verify:frontend": "pnpm check && pnpm test:frontend && pnpm format:check && pnpm build",
+    "verify:rust": "pnpm format:rust:check && pnpm check:rust && pnpm lint:rust && pnpm test:rust",
+    "verify": "pnpm verify:frontend && pnpm verify:rust",
+    "build:desktop": "tauri build --no-bundle -- --locked"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.8.0",
@@ -34,5 +42,8 @@
     "typescript": "^5.9.2",
     "vite": "^7.1.0",
     "vitest": "^5.0.3"
+  },
+  "engines": {
+    "node": ">=22.23.3 <23"
   }
 }

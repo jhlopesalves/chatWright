@@ -181,7 +181,9 @@ beforeEach(() => {
   vi.mocked(api.quickChatRoute).mockResolvedValue(['openrouter', 'vision']);
   vi.mocked(api.usage).mockResolvedValue(usage);
   storedHistory.mockResolvedValue([]);
-  vi.mocked(api.messagePage).mockImplementation(async (id, input) => historyPage(await storedHistory(id), input));
+  vi.mocked(api.messagePage).mockImplementation(async (id, input) =>
+    historyPage(await storedHistory(id), input),
+  );
   vi.mocked(api.ingestAttachment).mockImplementation(async (file) => ({
     ...attachment,
     originalName: file.name,

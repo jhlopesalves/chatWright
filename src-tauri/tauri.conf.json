@@ -3,7 +3,23 @@
   "productName": "Personal Chat",
   "version": "0.8.1",
   "identifier": "dev.jhonatan.personalchat",
-  "build": { "beforeDevCommand": "corepack pnpm dev", "devUrl": "http://localhost:1420", "beforeBuildCommand": "corepack pnpm build", "frontendDist": "../dist" },
-  "app": { "windows": [{ "title": "Personal Chat", "width": 1320, "height": 850, "minWidth": 390, "minHeight": 550 }], "security": { "csp": "default-src 'self'; frame-src blob:; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'" } },
-  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"] }
+  "build": {
+    "beforeDevCommand": "corepack pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "corepack pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "title": "Personal Chat", "width": 1320, "height": 850, "minWidth": 390, "minHeight": 550 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; frame-src blob:; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/icon.png", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"]
+  }
 }

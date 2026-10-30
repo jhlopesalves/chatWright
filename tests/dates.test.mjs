@@ -37,9 +37,15 @@ test('page adjacency produces one boundary at local midnight and none at DST ski
     ['America/New_York', '2026-11-01T05:30:00Z', '2026-11-01T06:30:00Z', false],
     ['America/New_York', '2026-03-08T06:59:00Z', '2026-03-08T07:01:00Z', false],
   ]) {
-    const result = execFileSync(process.execPath, ['--input-type=module', '-e',
-      `const { startsLocalDate } = await import(${JSON.stringify(moduleUrl)}); process.stdout.write(JSON.stringify(startsLocalDate(${JSON.stringify(current)}, ${JSON.stringify(previous)})));`],
-      { env: { ...process.env, TZ: timezone }, encoding: 'utf8' });
+    const result = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { startsLocalDate } = await import(${JSON.stringify(moduleUrl)}); process.stdout.write(JSON.stringify(startsLocalDate(${JSON.stringify(current)}, ${JSON.stringify(previous)})));`,
+      ],
+      { env: { ...process.env, TZ: timezone }, encoding: 'utf8' },
+    );
     assert.equal(JSON.parse(result), expected);
   }
 });

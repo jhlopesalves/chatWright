@@ -131,7 +131,9 @@ beforeEach(() => {
   vi.mocked(api.quickChatRoute).mockResolvedValue(['openrouter', 'model-1']);
   vi.mocked(api.usage).mockResolvedValue(usage);
   storedHistory.mockResolvedValue([]);
-  vi.mocked(api.messagePage).mockImplementation(async (id, input) => historyPage(await storedHistory(id), input));
+  vi.mocked(api.messagePage).mockImplementation(async (id, input) =>
+    historyPage(await storedHistory(id), input),
+  );
 });
 afterEach(cleanup);
 
@@ -426,9 +428,7 @@ test('Stop follows the selected conversation stream and completion restores Send
   expect(await screen.findByRole('button', { name: 'Stop', exact: true })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Retry response' })).toBeNull();
 
-  storedHistory.mockImplementation(async (id) =>
-    id === existing.id ? [sentUser, partial] : [],
-  );
+  storedHistory.mockImplementation(async (id) => (id === existing.id ? [sentUser, partial] : []));
   await user.click(screen.getByRole('button', { name: /Other chat/ }));
   expect(await screen.findByRole('button', { name: 'Send', exact: true })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: /Existing chat/ }));

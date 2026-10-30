@@ -4,13 +4,7 @@
     "name": "GPT-6.1 Sol",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["low", "medium", "high", "xhigh", "max"],
     "defaultEffort": "medium",
     "sampling": "never",
     "pricing": {
@@ -28,11 +22,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -54,13 +44,7 @@
     "name": "GPT-6 Astra",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["low", "medium", "high", "xhigh", "max"],
     "sampling": "never",
     "pricing": {
       "input": 10,
@@ -77,11 +61,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -103,14 +83,7 @@
     "name": "GPT-6 Sol",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["none", "low", "medium", "high", "xhigh", "max"],
     "defaultEffort": "medium",
     "sampling": "noneOnly",
     "pricing": {
@@ -128,11 +101,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-sol",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-sol",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -154,14 +123,7 @@
     "name": "GPT-6 Luna",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["none", "low", "medium", "high", "xhigh", "max"],
     "defaultEffort": "medium",
     "sampling": "noneOnly",
     "pricing": {
@@ -179,11 +141,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -202,20 +160,11 @@
   },
   {
     "id": "gpt-5.6-sol",
-    "aliases": [
-      "gpt-5.6"
-    ],
+    "aliases": ["gpt-5.6"],
     "name": "GPT-5.6 Sol",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["none", "low", "medium", "high", "xhigh", "max"],
     "defaultEffort": "medium",
     "sampling": "noneOnly",
     "pricing": {
@@ -233,11 +182,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -259,14 +204,7 @@
     "name": "GPT-5.6 Terra",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["none", "low", "medium", "high", "xhigh", "max"],
     "defaultEffort": "medium",
     "sampling": "noneOnly",
     "pricing": {
@@ -284,11 +222,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -310,14 +244,7 @@
     "name": "GPT-5.6 Luna",
     "contextLength": 1050000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "none",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max"
-    ],
+    "efforts": ["none", "low", "medium", "high", "xhigh", "max"],
     "defaultEffort": "medium",
     "sampling": "noneOnly",
     "pricing": {
@@ -335,11 +262,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -361,12 +284,7 @@
     "name": "GPT-5.1",
     "contextLength": 400000,
     "maxOutputTokens": 128000,
-    "efforts": [
-      "none",
-      "low",
-      "medium",
-      "high"
-    ],
+    "efforts": ["none", "low", "medium", "high"],
     "defaultEffort": "none",
     "sampling": "never",
     "pricing": {
@@ -376,11 +294,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -410,11 +324,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -444,11 +354,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -478,11 +384,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -512,11 +414,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
@@ -546,11 +444,7 @@
     },
     "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
     "verifiedAt": "2026-09-30",
-    "inputModalities": [
-      "text",
-      "image",
-      "file"
-    ],
+    "inputModalities": ["text", "image", "file"],
     "inputProvenance": {
       "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
       "fileSourceUrl": "https://developers.openai.com/api/docs/guides/file-inputs",
