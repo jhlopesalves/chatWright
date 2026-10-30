@@ -1,0 +1,340 @@
+//! Conversation lifecycle, defaults and transactional branching.
+
+#[cfg(test)]
+use crate::db::get_assistant;
+use crate::db::messages::{load_messages, message_row, save_message_web, MESSAGE_COLUMNS};
+use crate::db::{new_id, now, valid_provider, with_db, AppResult, Db, Message};
+use rusqlite::{params, Row};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub id: String,
+    pub assistant_id: Option<String>,
+    pub title: String,
+    pub folder_id: Option<String>,
+    pub pinned: bool,
+    pub archived: bool,
+    pub provider_id: String,
+    pub model_id: String,
+    pub generation_settings: serde_json::Value,
+    pub web_mode: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub branched_from_conversation_id: Option<String>,
+    pub branched_from_message_id: Option<String>,
+}
+
+pub(super) fn conversation_row(row: &Row<'_>) -> rusqlite::Result<Conversation> {
+    let settings: String = row.get(8)?;
+    Ok(Conversation {
+        id: row.get(0)?,
+        assistant_id: row.get(1)?,
+        title: row.get(2)?,
+        folder_id: row.get(3)?,
+        pinned: row.get(4)?,
+        archived: row.get(5)?,
+        provider_id: row.get(6)?,
+        model_id: row.get(7)?,
+        generation_settings: serde_json::from_str(&settings).unwrap_or_default(),
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+        branched_from_conversation_id: row.get(11)?,
+        branched_from_message_id: row.get(12)?,
+        web_mode: row.get(13)?,
+    })
+}
+pub(super) const CONVERSATION_COLUMNS: &str = "id,assistant_id,title,folder_id,pinned,archived,provider_id,model_id,generation_settings,created_at,updated_at,branched_from_conversation_id,branched_from_message_id,web_mode";
+
+pub fn list_conversations(db: &Db) -> AppResult<Vec<Conversation>> {
+    with_db(db, |c| {
+        let mut s = c.prepare(&format!(
+            "SELECT {CONVERSATION_COLUMNS} FROM conversations ORDER BY pinned DESC,updated_at DESC"
+        ))?;
+        let rows = s.query_map([], conversation_row)?.collect();
+        rows
+    })
+}
+
+pub fn get_conversation(db: &Db, id: &str) -> AppResult<Conversation> {
+    with_db(db, |c| {
+        c.query_row(
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
+            [id],
+            conversation_row,
+        )
+    })
+}
+
+#[cfg(test)]
+pub fn create_conversation(
+    db: &Db,
+    assistant_id: Option<&str>,
+    route: Option<(&str, &str)>,
+) -> AppResult<Conversation> {
+    let assistant = assistant_id.map(|id| get_assistant(db, id)).transpose()?;
+    let (provider_id, model_id, settings) = if let Some(assistant) = &assistant {
+        (
+            &assistant.provider_id[..],
+            &assistant.model_id[..],
+            assistant.generation_settings.clone(),
+        )
+    } else if let Some((provider, model)) = route {
+        (provider, model, serde_json::json!({}))
+    } else {
+        return Err("Choose a provider and model for the new chat".into());
+    };
+    if !valid_provider(provider_id) || model_id.trim().is_empty() {
+        return Err("Choose a valid provider and model".into());
+    }
+    let id = new_id();
+    let time = now();
+    with_db(db, |c| {
+        c.execute("INSERT INTO conversations(id,assistant_id,provider_id,model_id,generation_settings,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)", params![id,assistant_id,provider_id,model_id,settings.to_string(),time])?;
+        c.query_row(
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
+            [&id],
+            conversation_row,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartChatInput {
+    pub assistant_id: Option<String>,
+    pub folder_id: Option<String>,
+    pub provider_id: String,
+    pub model_id: String,
+    pub generation_settings: serde_json::Value,
+    #[serde(default = "default_web_mode")]
+    pub web_mode: String,
+}
+
+fn default_web_mode() -> String {
+    "off".into()
+}
+
+fn validate_web_mode(mode: &str) -> AppResult<()> {
+    if !matches!(mode, "off" | "auto") {
+        return Err("Web mode must be Off or Auto".into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedChat {
+    pub conversation: Conversation,
+    pub user: Message,
+}
+
+/// Save a pending chat and its first turn in one transaction, so a failed insert
+/// cannot leave an empty conversation behind.
+#[cfg(test)]
+pub fn start_chat(db: &Db, input: StartChatInput, content: &str) -> AppResult<StartedChat> {
+    start_chat_with_attachments(db, input, content, &[])
+}
+
+pub fn start_chat_with_attachments(
+    db: &Db,
+    input: StartChatInput,
+    content: &str,
+    attachment_ids: &[String],
+) -> AppResult<StartedChat> {
+    if content.trim().is_empty() && attachment_ids.is_empty() {
+        return Err("Message is empty".into());
+    }
+    if !valid_provider(&input.provider_id) || input.model_id.trim().is_empty() {
+        return Err("Choose a valid provider and model".into());
+    }
+    if !input.generation_settings.is_object() {
+        return Err("Invalid generation settings".into());
+    }
+    validate_web_mode(&input.web_mode)?;
+    let id = new_id();
+    let user_id = new_id();
+    let time = now();
+    let title_source = if content.trim().is_empty() {
+        "Attached files"
+    } else {
+        content
+    };
+    let title = title_source
+        .trim()
+        .chars()
+        .take(56)
+        .collect::<String>()
+        .replace('\n', " ");
+    let mut connection = db.lock().map_err(|_| "Database lock failed".to_string())?;
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    transaction
+        .execute(
+            "INSERT INTO conversations(id,assistant_id,title,folder_id,provider_id,model_id,generation_settings,created_at,updated_at,web_mode)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
+            params![id,input.assistant_id,title,input.folder_id,input.provider_id,input.model_id,input.generation_settings.to_string(),time,input.web_mode],
+        )
+        .map_err(|e| e.to_string())?;
+    transaction
+        .execute(
+            "INSERT INTO messages(id,conversation_id,role,content,status,created_at)
+             VALUES (?1,?2,'user',?3,'complete',?4)",
+            params![user_id, id, content.trim(), time],
+        )
+        .map_err(|e| e.to_string())?;
+    crate::attachments::link(&transaction, &user_id, attachment_ids)?;
+    let conversation = transaction
+        .query_row(
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
+            [&id],
+            conversation_row,
+        )
+        .map_err(|e| e.to_string())?;
+    let mut user = transaction
+        .query_row(
+            &format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE id=?1"),
+            [&user_id],
+            message_row,
+        )
+        .map_err(|e| e.to_string())?;
+    user.attachments = crate::attachments::message_attachments(&transaction, &user_id)
+        .map_err(|e| e.to_string())?;
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(StartedChat { conversation, user })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationPatch {
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "folder_patch")]
+    pub folder_id: Option<Option<String>>,
+    pub pinned: Option<bool>,
+    pub archived: Option<bool>,
+    pub provider_id: Option<String>,
+    pub model_id: Option<String>,
+    pub generation_settings: Option<serde_json::Value>,
+    pub web_mode: Option<String>,
+}
+
+/// An omitted folder leaves assignment unchanged; explicit null removes it.
+/// Serde's ordinary nested Option mapping otherwise collapses both to None.
+fn folder_patch<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+pub fn update_conversation(db: &Db, id: &str, patch: ConversationPatch) -> AppResult<Conversation> {
+    let mut old = get_conversation(db, id)?;
+    if let Some(title) = patch.title {
+        if title.trim().is_empty() {
+            return Err("Title is required".into());
+        }
+        old.title = title.trim().into();
+    }
+    if let Some(folder) = patch.folder_id {
+        old.folder_id = folder;
+    }
+    if let Some(pinned) = patch.pinned {
+        old.pinned = pinned;
+    }
+    if let Some(archived) = patch.archived {
+        old.archived = archived;
+    }
+    if let Some(provider) = patch.provider_id {
+        if !valid_provider(&provider) {
+            return Err("Unknown provider".into());
+        }
+        old.provider_id = provider;
+    }
+    if let Some(model) = patch.model_id {
+        if model.trim().is_empty() {
+            return Err("Model is required".into());
+        }
+        old.model_id = model;
+    }
+    if let Some(settings) = patch.generation_settings {
+        if !settings.is_object() {
+            return Err("Invalid settings".into());
+        }
+        old.generation_settings = settings;
+    }
+    if let Some(web_mode) = patch.web_mode {
+        validate_web_mode(&web_mode)?;
+        old.web_mode = web_mode;
+    }
+    let time = now();
+    with_db(db, |c| {
+        c.execute("UPDATE conversations SET title=?2,folder_id=?3,pinned=?4,archived=?5,provider_id=?6,model_id=?7,generation_settings=?8,updated_at=?9,web_mode=?10 WHERE id=?1",
+            params![id,old.title,old.folder_id,old.pinned,old.archived,old.provider_id,old.model_id,old.generation_settings.to_string(),time,old.web_mode])?;
+        c.query_row(
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
+            [id],
+            conversation_row,
+        )
+    })
+}
+
+pub fn delete_conversation(db: &Db, id: &str) -> AppResult<()> {
+    with_db(db, |c| {
+        c.execute("DELETE FROM conversations WHERE id=?1", [id])?;
+        Ok(())
+    })
+}
+
+/// Copy exactly the canonical prefix ending at a stable persisted identity.
+/// No timestamp-only cut-off: equal timestamps use the same rowid ordering as
+/// list_messages. A branch has its own rows but shares attachment entities.
+pub fn branch_conversation(
+    db: &Db,
+    conversation_id: &str,
+    message_id: &str,
+) -> AppResult<Conversation> {
+    let mut connection = db.lock().map_err(|_| "Database lock failed")?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let source = tx
+        .query_row(
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
+            [conversation_id],
+            conversation_row,
+        )
+        .map_err(|e| e.to_string())?;
+    let history =
+        load_messages(&tx, "conversation_id", conversation_id).map_err(|e| e.to_string())?;
+    let end = history
+        .iter()
+        .position(|m| m.id == message_id)
+        .ok_or("Branch point does not belong to this conversation")?;
+    if history[end].status != "complete" {
+        return Err("Only stable completed messages can be branch points".into());
+    }
+    let id = new_id();
+    tx.execute("INSERT INTO conversations(id,assistant_id,title,folder_id,provider_id,model_id,generation_settings,created_at,updated_at,branched_from_conversation_id,branched_from_message_id,web_mode) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8,?9,?10,?11)", params![id,source.assistant_id,format!("{} (branch)",source.title),source.folder_id,source.provider_id,source.model_id,source.generation_settings.to_string(),now(),conversation_id,message_id,source.web_mode]).map_err(|e| e.to_string())?;
+    for message in &history[..=end] {
+        let copied_id = new_id();
+        tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,provider_state,error,history_copy) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)", params![copied_id,id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id,message.provider_state,message.error]).map_err(|e| e.to_string())?;
+        tx.execute("INSERT INTO message_attachments(message_id,attachment_id,position) SELECT ?1,attachment_id,position FROM message_attachments WHERE message_id=?2", params![copied_id,message.id]).map_err(|e| e.to_string())?;
+        if let Some(mut web) = message.web.clone() {
+            // The visible provenance is copied; the request was already charged
+            // to its original message. Copied history never creates consumption.
+            web.cost = crate::web::WebCost::default();
+            save_message_web(&tx, &copied_id, &web).map_err(|e| e.to_string())?;
+        }
+    }
+    let branch = tx
+        .query_row(
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
+            [&id],
+            conversation_row,
+        )
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(branch)
+}
+
+#[cfg(test)]
+#[path = "tests/conversations.rs"]
+mod tests;
