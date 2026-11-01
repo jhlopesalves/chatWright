@@ -813,14 +813,8 @@
                 modelId={currentConversation.modelId}
                 onSelect={(providerId, modelId) =>
                   patchConversation(currentConversation!.id, { providerId, modelId })}
+                onSettings={() => editConversationSettings(currentConversation!)}
               />
-              <button
-                class="icon-button"
-                title="Model settings"
-                aria-label="Model settings"
-                onclick={() => editConversationSettings(currentConversation!)}
-                ><Icon name="settings" /></button
-              >
               <WebControl
                 mode={currentConversation.webMode ?? 'off'}
                 model={selectedModel}

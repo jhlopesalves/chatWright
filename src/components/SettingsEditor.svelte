@@ -27,11 +27,11 @@
   let section: Section =
     settings.hasOpenrouterKey || settings.hasOpenaiKey ? 'appearance' : 'providers';
   const sections: { id: Section; label: string }[] = [
-    { id: 'appearance', label: 'General & appearance' },
+    { id: 'appearance', label: 'Appearance' },
     { id: 'providers', label: 'Providers' },
-    { id: 'web', label: 'Web access' },
-    { id: 'instructions', label: 'Personal instructions' },
-    { id: 'budget', label: 'Budget & usage' },
+    { id: 'web', label: 'Web' },
+    { id: 'instructions', label: 'Instructions' },
+    { id: 'budget', label: 'Usage & budget' },
   ];
   let instructions = settings.personalInstructions;
   let budget = settings.monthlyBudget?.toString() ?? '';
@@ -108,7 +108,7 @@
   }
 </script>
 
-<Dialog title="Settings" {dirty} wide {onClose}>
+<Dialog title="Settings" {dirty} wide initialFocus="dialog" {onClose}>
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="Settings sections">
       {#each sections as item}<button
@@ -122,56 +122,64 @@
       aria-label={sections.find((item) => item.id === section)?.label}
     >
       {#if section === 'appearance'}
-        <h3>Appearance</h3>
-        <p class="hint">
-          Applied immediately and saved on this device, independently of provider settings.
-        </p>
-        <label
-          >Theme<select
-            value={appearance.theme}
-            onchange={(e) =>
-              changeAppearance({
-                ...appearance,
-                theme: e.currentTarget.value as AppearancePreferences['theme'],
-              })}
-          >
-            <option value="system">System</option><option value="light">Light</option><option
-              value="dark">Dark</option
+        <div class="settings-intro">
+          <h3>Appearance</h3>
+          <p class="hint">Applied immediately and saved on this device.</p>
+        </div>
+        <div class="settings-field">
+          <label
+            >Theme<select
+              value={appearance.theme}
+              aria-describedby="theme-help"
+              onchange={(e) =>
+                changeAppearance({
+                  ...appearance,
+                  theme: e.currentTarget.value as AppearancePreferences['theme'],
+                })}
             >
-          </select></label
-        >
-        <p class="hint">System follows your device's light or dark appearance.</p>
-        <label
-          >Chat text size<select
-            value={appearance.textSize}
-            onchange={(e) =>
-              changeAppearance({
-                ...appearance,
-                textSize: e.currentTarget.value as AppearancePreferences['textSize'],
-              })}
+              <option value="system">System</option><option value="light">Light</option><option
+                value="dark">Dark</option
+              >
+            </select></label
           >
-            <option value="small">Small</option><option value="default">Default</option><option
-              value="large">Large</option
+          <p class="hint" id="theme-help">System follows your device's light or dark appearance.</p>
+        </div>
+        <div class="settings-field">
+          <label
+            >Chat text size<select
+              value={appearance.textSize}
+              aria-describedby="text-size-help"
+              onchange={(e) =>
+                changeAppearance({
+                  ...appearance,
+                  textSize: e.currentTarget.value as AppearancePreferences['textSize'],
+                })}
             >
-          </select></label
-        >
-        <label
-          >Chat content width<select
-            value={appearance.contentWidth}
-            onchange={(e) =>
-              changeAppearance({
-                ...appearance,
-                contentWidth: e.currentTarget.value as AppearancePreferences['contentWidth'],
-              })}
+              <option value="small">Small</option><option value="default">Default</option><option
+                value="large">Large</option
+              >
+            </select></label
           >
-            <option value="compact">Compact</option><option value="comfortable">Comfortable</option
-            ><option value="wide">Wide</option>
-          </select></label
-        >
-        <p class="hint">
-          Text size changes messages and composing. Content width changes the reading column; both
-          adapt to smaller screens.
-        </p>
+          <p class="hint" id="text-size-help">Applies to messages and composing.</p>
+        </div>
+        <div class="settings-field">
+          <label
+            >Chat content width<select
+              value={appearance.contentWidth}
+              aria-describedby="content-width-help"
+              onchange={(e) =>
+                changeAppearance({
+                  ...appearance,
+                  contentWidth: e.currentTarget.value as AppearancePreferences['contentWidth'],
+                })}
+            >
+              <option value="compact">Compact</option><option value="comfortable"
+                >Comfortable</option
+              ><option value="wide">Wide</option>
+            </select></label
+          >
+          <p class="hint" id="content-width-help">The reading column adapts to smaller windows.</p>
+        </div>
         {#if !appearanceSaved}<p class="error" role="alert">
             Applied for this session. Device storage is unavailable, so these preferences could not
             be saved.
@@ -180,36 +188,36 @@
         <h3>Providers</h3>
         {#each providers as provider}
           <section class="provider-block" aria-label={`${provider.name} settings`}>
-            <div class="provider-heading">
-              <strong>{provider.name}</strong><span class="provider-state"
-                >{provider.configured ? 'Configured' : 'Not configured'}</span
-              >
+            <div class="settings-intro">
+              <div class="provider-heading">
+                <strong>{provider.name}</strong><span class="provider-state"
+                  >{provider.configured ? 'Configured' : 'Not configured'}</span
+                >
+              </div>
+              <p class="hint">{catalogueState(provider.id)}</p>
             </div>
-            <p class="hint">{catalogueState(provider.id)}</p>
-            <label
-              >{provider.name} API key
-              <input
-                type="password"
-                autocomplete="off"
-                bind:value={keys[provider.id]}
-                disabled={removals[provider.id]}
-                placeholder={provider.configured
-                  ? 'Leave blank to keep the saved key'
-                  : 'Enter an API key'}
-              /></label
-            >
-            {#if provider.configured}<label class="inline"
-                ><input type="checkbox" bind:checked={removals[provider.id]} /> Remove {provider.name}
-                key when saved</label
-              >{/if}
+            <div class="settings-field">
+              <label
+                >API key<input
+                  type="password"
+                  autocomplete="off"
+                  bind:value={keys[provider.id]}
+                  disabled={removals[provider.id]}
+                  placeholder={provider.configured
+                    ? 'Leave blank to keep the saved key'
+                    : 'Enter an API key'}
+                /></label
+              >
+              {#if provider.configured}<label class="inline">
+                  <input type="checkbox" bind:checked={removals[provider.id]} />Remove saved key
+                </label>{/if}
+            </div>
             <button
               class="secondary"
               type="button"
               disabled={!provider.configured || refreshing !== null || busy}
               onclick={() => refresh(provider.id)}
-              >{refreshing === provider.id
-                ? 'Refreshing…'
-                : `Refresh ${provider.name} models`}</button
+              >{refreshing === provider.id ? 'Refreshing…' : 'Refresh models'}</button
             >
           </section>
         {/each}
@@ -218,69 +226,88 @@
           refreshing its catalogue.
         </p>
       {:else if section === 'web'}
-        <h3>Web access</h3>
-        <p class="hint">
-          Web starts Off in each new conversation. With Auto, the model may search the live web when
-          useful.
-        </p>
-        <label
-          >OpenRouter search engine<select bind:value={searchEngine}>
-            <option value="auto">Auto</option><option value="native">Native</option>
-            <option value="exa">Exa</option><option value="parallel">Parallel</option>
-            <option value="perplexity">Perplexity</option>
-          </select></label
-        >
-        <p class="hint">
-          Auto lets OpenRouter select an available engine. The effective engine and separate web
-          cost may be unknown.
-        </p>
-        <label
-          >Maximum web tool calls per response<select
-            value={String(maxWebToolCalls)}
-            onchange={(event) =>
-              (maxWebToolCalls = Number(event.currentTarget.value) as WebToolLimit)}
+        <div class="settings-intro">
+          <h3>Web</h3>
+          <p class="hint">
+            Web starts Off in each new conversation. With Auto, the model may search the live web
+            when useful.
+          </p>
+        </div>
+        <div class="settings-field">
+          <label
+            >OpenRouter search engine<select
+              bind:value={searchEngine}
+              aria-describedby="search-engine-help"
+            >
+              <option value="auto">Auto</option><option value="native">Native</option>
+              <option value="exa">Exa</option><option value="parallel">Parallel</option>
+              <option value="perplexity">Perplexity</option>
+            </select></label
           >
-            <option value="1">1</option><option value="3">3</option><option value="5">5</option>
-          </select></label
-        >
-        <p class="hint">
-          Providers enforce this budget using their supported tool-call limits. OpenRouter counts
-          search and fetch together.
-        </p>
-        <p class="hint">
-          Search engines may have separate per-call charges. Provider-reported request cost remains
-          authoritative where available.
-        </p>
-        <p class="hint">
-          Enabling Web Auto may send search queries to OpenAI, OpenRouter and/or the configured
-          OpenRouter search engine.
-        </p>
+          <p class="hint" id="search-engine-help">
+            Auto lets OpenRouter select an available engine. The effective engine and separate web
+            cost may be unknown.
+          </p>
+        </div>
+        <div class="settings-field">
+          <label
+            >Maximum web tool calls per response<select
+              value={String(maxWebToolCalls)}
+              aria-describedby="web-limit-help"
+              onchange={(event) =>
+                (maxWebToolCalls = Number(event.currentTarget.value) as WebToolLimit)}
+            >
+              <option value="1">1</option><option value="3">3</option><option value="5">5</option>
+            </select></label
+          >
+          <p class="hint" id="web-limit-help">
+            Providers enforce this budget using their supported tool-call limits. OpenRouter counts
+            search and fetch together.
+          </p>
+        </div>
+        <div class="settings-notes">
+          <p class="hint">
+            Search engines may have separate per-call charges. Provider-reported request cost
+            remains authoritative where available.
+          </p>
+          <p class="hint">
+            Enabling Web Auto may send search queries to OpenAI, OpenRouter and/or the configured
+            OpenRouter search engine.
+          </p>
+        </div>
       {:else if section === 'instructions'}
-        <h3>Personal instructions</h3>
-        <p class="hint">Applied to every conversation, alongside any assistant instructions.</p>
-        <label
-          >Global personal instructions<textarea
-            class="instructions"
-            bind:value={instructions}
-            placeholder="Instructions that apply to every conversation…"></textarea></label
-        >
+        <div class="settings-intro">
+          <h3>Instructions</h3>
+          <p class="hint">Applied to every conversation, alongside any assistant instructions.</p>
+        </div>
+        <div class="settings-field">
+          <label
+            >Global personal instructions<textarea
+              class="instructions"
+              bind:value={instructions}
+              placeholder="Instructions that apply to every conversation…"></textarea></label
+          >
+        </div>
       {:else}
-        <h3>Budget & usage</h3>
-        <label
-          >Optional monthly budget in USD<input
-            type="number"
-            min="0"
-            step="0.01"
-            value={budget}
-            oninput={(e) => (budget = e.currentTarget.value)}
-            placeholder="No budget"
-          /></label
-        >
-        <p class="hint">
-          The monthly budget uses accounted cost: provider-reported cost plus locally estimated
-          cost. Estimates remain labelled. Responses with unknown cost are excluded, so the budget
-          view may be incomplete.
-        </p>
+        <h3>Usage & budget</h3>
+        <div class="settings-field">
+          <label
+            >Optional monthly budget in USD<input
+              type="number"
+              min="0"
+              step="0.01"
+              value={budget}
+              oninput={(e) => (budget = e.currentTarget.value)}
+              placeholder="No budget"
+              aria-describedby="budget-help"
+            /></label
+          >
+          <p class="hint" id="budget-help">
+            The monthly budget uses accounted cost: provider-reported cost plus locally estimated
+            cost. Estimates remain labelled. Responses with unknown cost are excluded, so the budget
+            view may be incomplete.
+          </p>
+        </div>
         <p class="hint">
           Today and This month use this device's local calendar. Open Usage to inspect costs, tokens
           and model breakdowns.
@@ -291,11 +318,11 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div slot="footer" let:close>
     <button class="secondary" type="button" onclick={close}>{dirty ? 'Cancel' : 'Close'}</button>
-    <button
-      class="primary"
-      type="button"
-      disabled={busy || !dirty || refreshing !== null}
-      onclick={submit}>{busy ? 'Saving…' : 'Save settings'}</button
-    >
+    {#if dirty}<button
+        class="primary"
+        type="button"
+        disabled={busy || refreshing !== null}
+        onclick={submit}>{busy ? 'Saving…' : 'Save settings'}</button
+      >{/if}
   </div>
 </Dialog>

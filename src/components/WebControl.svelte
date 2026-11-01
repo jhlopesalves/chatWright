@@ -10,14 +10,15 @@
 </script>
 
 <button
-  class="secondary web-control"
+  class="icon-button web-control"
   class:web-auto={mode === 'auto'}
   type="button"
   aria-pressed={mode === 'auto'}
+  aria-label={`Web: ${mode === 'auto' ? 'Auto' : 'Off'}`}
   disabled={disabled || (!available && mode === 'off')}
   title={available
-    ? 'The model may search the live web when useful.'
+    ? `Web: ${mode === 'auto' ? 'Auto' : 'Off'}. The model may search the live web when useful.`
     : 'Web unavailable for this model/route. Choose a model with verified web-tool support.'}
   onclick={() => onChange(mode === 'auto' ? 'off' : 'auto')}
-  ><Icon name="globe" />Web: {mode === 'auto' ? 'Auto' : 'Off'}</button
+  ><Icon name="globe" />{#if mode === 'auto'}<span>Web</span>{/if}</button
 >

@@ -63,13 +63,14 @@
   }}
 >
   <button
-    class="subtle actions-trigger"
+    class="icon-button actions-trigger"
     bind:this={trigger}
     type="button"
     aria-label="Conversation actions"
+    title="Conversation actions"
     aria-haspopup="menu"
     aria-expanded={open}
-    onclick={toggle}>More <Icon name="more" /></button
+    onclick={toggle}><Icon name="more" /></button
   >
   {#if open}
     <div class="conversation-menu" role="menu" aria-label="Conversation actions">

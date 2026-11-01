@@ -65,8 +65,8 @@
     min-width: 0;
   }
   legend {
-    color: var(--muted);
-    font-size: 0.85rem;
+    color: var(--color-text-secondary);
+    font-size: var(--text-control);
     margin-bottom: 8px;
   }
   label {
@@ -74,19 +74,19 @@
     align-items: center;
     gap: 10px;
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--radius-row);
     cursor: pointer;
     overflow-wrap: anywhere;
   }
   label.selected {
-    background: var(--surface2);
+    background: var(--color-selected);
   }
   label input[type='radio'] {
     width: auto;
     margin: 0;
     padding: 0;
     flex-shrink: 0;
-    accent-color: var(--accent);
+    accent-color: var(--color-accent);
   }
   label span {
     min-width: 0;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import ChatMessage from '../src/components/ChatMessage.svelte';
 import SettingsEditor from '../src/components/SettingsEditor.svelte';
@@ -190,24 +190,38 @@ test('settings preferences persist immediately and leave provider/instruction dr
   await user.selectOptions(screen.getByLabelText('Chat text size'), 'large');
   await user.selectOptions(screen.getByLabelText('Chat content width'), 'compact');
   expect(loadAppearance()).toEqual({ theme: 'dark', textSize: 'large', contentWidth: 'compact' });
-  expect(
-    (screen.getByRole('button', { name: 'Save settings' }) as HTMLButtonElement).disabled,
-  ).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
   expect(onSave).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Providers' }));
   expect(screen.getByText('Configured')).toBeTruthy();
   expect(screen.getByText('Not configured')).toBeTruthy();
-  expect((screen.getByLabelText('OpenRouter API key') as HTMLInputElement).value).toBe('');
-  await user.click(screen.getByRole('button', { name: 'Refresh OpenRouter models' }));
+  expect(
+    (
+      within(screen.getByRole('region', { name: 'OpenRouter settings' })).getByLabelText(
+        'API key',
+      ) as HTMLInputElement
+    ).value,
+  ).toBe('');
+  await user.click(
+    within(screen.getByRole('region', { name: 'OpenRouter settings' })).getByRole('button', {
+      name: 'Refresh models',
+    }),
+  );
   expect(onRefresh).toHaveBeenCalledExactlyOnceWith('openrouter');
   expect(
-    (screen.getByRole('button', { name: 'Refresh OpenAI Direct models' }) as HTMLButtonElement)
-      .disabled,
+    (
+      within(screen.getByRole('region', { name: 'OpenAI Direct settings' })).getByRole('button', {
+        name: 'Refresh models',
+      }) as HTMLButtonElement
+    ).disabled,
   ).toBe(true);
-  await user.type(screen.getByLabelText('OpenRouter API key'), 'replacement-key');
-  await user.click(screen.getByRole('button', { name: 'Personal instructions' }));
+  await user.type(
+    within(screen.getByRole('region', { name: 'OpenRouter settings' })).getByLabelText('API key'),
+    'replacement-key',
+  );
+  await user.click(screen.getByRole('button', { name: 'Instructions' }));
   await user.type(screen.getByLabelText('Global personal instructions'), ' Be concise.');
-  await user.click(screen.getByRole('button', { name: 'Budget & usage' }));
+  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
   expect(screen.getByText(/provider-reported cost plus locally estimated cost/)).toBeTruthy();
   expect(document.body.textContent).not.toContain('reported USD costs only');
   expect(document.body.textContent).not.toContain('OpenAI Direct costs are unavailable');
@@ -330,7 +344,7 @@ test('an optional budget can be cleared while provider keys remain untouched', a
   const user = userEvent.setup();
   const onSave = vi.fn(async () => {});
   render(SettingsEditor, { settings, onSave, onClose: vi.fn(), onRefresh: vi.fn() });
-  await user.click(screen.getByRole('button', { name: 'Budget & usage' }));
+  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
   await user.clear(screen.getByLabelText('Optional monthly budget in USD'));
   await user.click(screen.getByRole('button', { name: 'Save settings' }));
   expect(onSave).toHaveBeenCalledWith('Explain assumptions.', null, null, null, 'auto', 3);
@@ -374,8 +388,18 @@ test('key removal is an explicit saved provider change and catalogue state is vi
   });
   await user.click(screen.getByRole('button', { name: 'Providers', exact: true }));
   expect(screen.getByText(/1 cached model · fetched/)).toBeTruthy();
-  await user.click(screen.getByLabelText('Remove OpenRouter key when saved'));
-  expect((screen.getByLabelText('OpenRouter API key') as HTMLInputElement).disabled).toBe(true);
+  await user.click(
+    within(screen.getByRole('region', { name: 'OpenRouter settings' })).getByLabelText(
+      'Remove saved key',
+    ),
+  );
+  expect(
+    (
+      within(screen.getByRole('region', { name: 'OpenRouter settings' })).getByLabelText(
+        'API key',
+      ) as HTMLInputElement
+    ).disabled,
+  ).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Save settings' }));
   expect(onSave).toHaveBeenCalledWith('Explain assumptions.', 30, '', null, 'auto', 3);
 });
@@ -412,4 +436,40 @@ test('provider catalogue state updates when refreshed models arrive', async () =
   });
   expect(screen.getByText(/1 cached model · fetched/)).toBeTruthy();
   expect(screen.getAllByText(/No cached models/)).toHaveLength(1);
+});
+
+test('settings initially focus the dialog, trap Tab in both directions and protect dirty drafts', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  const onSave = vi.fn();
+  render(SettingsEditor, { settings, onSave, onClose, onRefresh: vi.fn() });
+  const dialog = screen.getByRole('dialog', { name: 'Settings' });
+  await waitFor(() => expect(document.activeElement).toBe(dialog));
+  const closeButtons = within(dialog).getAllByRole('button', { name: 'Close', exact: true });
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(closeButtons.at(-1));
+  await user.tab();
+  expect(document.activeElement).toBe(closeButtons[0]);
+  await user.click(screen.getByRole('button', { name: 'Instructions', exact: true }));
+  const input = screen.getByLabelText('Global personal instructions');
+  await user.type(input, ' Keep this draft.');
+  expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', false);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByText('Discard unsaved changes?')).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await waitFor(() => expect(document.activeElement).toBe(dialog));
+  expect(screen.getByLabelText('Global personal instructions')).toHaveProperty(
+    'value',
+    'Explain assumptions. Keep this draft.',
+  );
+  await user.clear(screen.getByLabelText('Global personal instructions'));
+  await user.type(
+    screen.getByLabelText('Global personal instructions'),
+    settings.personalInstructions,
+  );
+  expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+  await user.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onSave).not.toHaveBeenCalled();
 });

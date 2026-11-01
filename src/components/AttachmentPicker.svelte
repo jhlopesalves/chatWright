@@ -55,16 +55,22 @@
           >
         </div>
         <button
-          class="subtle"
+          class="icon-button attachment-remove"
           type="button"
           {disabled}
           onclick={() => remove(attachment.id)}
-          aria-label={`Remove ${attachment.file.name}`}>Remove</button
+          title={`Remove ${attachment.file.name}`}
+          aria-label={`Remove ${attachment.file.name}`}><Icon name="close" size={16} /></button
         >
       </div>
     {/each}
   </div>
 {/if}
-<button class="secondary attach-button" type="button" {disabled} onclick={() => picker.click()}
-  ><Icon name="paperclip" />Attach files</button
+<button
+  class="icon-button attach-button"
+  type="button"
+  aria-label="Attach files"
+  title="Attach files"
+  {disabled}
+  onclick={() => picker.click()}><Icon name="paperclip" /></button
 >

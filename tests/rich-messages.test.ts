@@ -276,14 +276,14 @@ test('draft attachments survive navigation independently; selecting in New chat 
   render(App);
   await screen.findByRole('main');
   await u.upload(fileInput(), new File(['source'], 'source.txt', { type: 'text/plain' }));
-  await u.click(screen.getByRole('button', { name: /^Other / }));
+  await u.click(screen.getByRole('button', { name: 'Other', exact: true }));
   expect(screen.queryByText('source.txt')).toBeNull();
   await u.upload(fileInput(), new File(['other'], 'other.md', { type: 'text/markdown' }));
   await u.click(screen.getByRole('button', { name: /Source/ }));
   expect(screen.getByText('source.txt')).toBeTruthy();
   expect(screen.queryByText('other.md')).toBeNull();
   await u.click(screen.getByRole('button', { name: 'Remove source.txt' }));
-  await u.click(screen.getByRole('button', { name: /^Other / }));
+  await u.click(screen.getByRole('button', { name: 'Other', exact: true }));
   expect(screen.getByText('other.md')).toBeTruthy();
   await u.click(screen.getByRole('button', { name: /New chat/ }));
   await u.upload(fileInput(), new File(['new'], 'pending.txt', { type: 'text/plain' }));
@@ -370,11 +370,11 @@ test('navigation during failed ingestion keeps the attachment in its original dr
   await screen.findByRole('main');
   await u.upload(fileInput(), new File(['exact'], 'notes.txt', { type: 'text/plain' }));
   await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
-  await u.click(screen.getByRole('button', { name: /^Other / }));
+  await u.click(screen.getByRole('button', { name: 'Other', exact: true }));
   fail(new Error('Read failed'));
   expect(screen.queryByText('Read failed')).toBeNull();
   expect(screen.queryByText('notes.txt')).toBeNull();
-  await u.click(screen.getByRole('button', { name: /^Source / }));
+  await u.click(screen.getByRole('button', { name: 'Source', exact: true }));
   expect(await screen.findByText('Read failed')).toBeTruthy();
   expect(screen.getByText('notes.txt')).toBeTruthy();
   expect(api.send).not.toHaveBeenCalled();
@@ -418,7 +418,7 @@ test('image draft and historical image compatibility block sending and are disco
     expect.stringContaining('unsupported'),
   );
   expect(api.ingestAttachment).not.toHaveBeenCalled();
-  await u.click(screen.getByRole('button', { name: /OpenRouter · Text model/ }));
+  await u.click(screen.getByRole('button', { name: /Choose model: Text model/ }));
   expect(
     screen.getAllByText('Incompatible with this conversation’s attachments').length,
   ).toBeGreaterThan(0);

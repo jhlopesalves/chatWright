@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import ModelPicker from '../src/components/ModelPicker.svelte';
 import ModelPickerHarness from './ModelPickerHarness.svelte';
 import GenerationEditor from '../src/components/GenerationEditor.svelte';
 import AssistantEditor from '../src/components/AssistantEditor.svelte';
@@ -79,13 +80,13 @@ test('pointer selection updates provider and model once, then closes the picker'
   const user = userEvent.setup();
   const onSelection = vi.fn();
   render(ModelPickerHarness, { models, onSelection });
-  await user.click(screen.getByRole('button', { name: /OpenAI Direct · GPT-6.1 Sol/ }));
+  await user.click(screen.getByRole('button', { name: /Choose model: GPT-6.1 Sol/ }));
   const row = within(screen.getByRole('dialog', { name: 'Choose a model' })).getByRole('button', {
     name: /Luna OpenRouter/,
   });
   await user.click(row);
   expect(onSelection).toHaveBeenCalledExactlyOnceWith('openrouter', 'provider/luna');
-  expect(screen.getByRole('button', { name: /OpenRouter · Luna/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Choose model: Luna/ })).toBeTruthy();
   expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
 });
 
@@ -93,15 +94,15 @@ test('keyboard Enter, outside pointer and Escape preserve picker behaviour', asy
   const user = userEvent.setup();
   const onSelection = vi.fn();
   render(ModelPickerHarness, { models, onSelection });
-  await user.click(screen.getByRole('button', { name: /OpenAI Direct · GPT-6.1 Sol/ }));
+  await user.click(screen.getByRole('button', { name: /Choose model: GPT-6.1 Sol/ }));
   expect(screen.getByText(/unverified OpenAI Direct models/)).toBeTruthy();
   await user.type(screen.getByRole('textbox', { name: 'Search models' }), 'future-model{Enter}');
   expect(onSelection).toHaveBeenCalledExactlyOnceWith('openai', 'future-model');
   expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: /OpenAI Direct · future-model/ }));
+  await user.click(screen.getByRole('button', { name: /Choose model: future-model/ }));
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: /OpenAI Direct · future-model/ }));
+  await user.click(screen.getByRole('button', { name: /Choose model: future-model/ }));
   await user.click(document.body);
   expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
 });
@@ -110,7 +111,7 @@ test('searchable model dialog has button selection, arrow navigation and focus r
   localStorage.removeItem('personal-chat-recent-models');
   const user = userEvent.setup();
   render(ModelPickerHarness, { models, onSelection: vi.fn() });
-  const opener = screen.getByRole('button', { name: /OpenAI Direct · GPT-6.1 Sol/ });
+  const opener = screen.getByRole('button', { name: /Choose model: GPT-6.1 Sol/ });
   await user.click(opener);
   const dialog = screen.getByRole('dialog', { name: 'Choose a model' });
   expect(document.activeElement).toBe(
@@ -202,13 +203,13 @@ test.each([null, 'existing'])(
           };
     render(AssistantEditor, { assistant, models, onSave, onClose: vi.fn() });
     if (mode === null) await user.type(screen.getByLabelText('Name'), 'Tutor');
-    await user.click(screen.getByRole('button', { name: /OpenAI Direct · GPT-6.1 Sol/ }));
+    await user.click(screen.getByRole('button', { name: /Choose model: GPT-6.1 Sol/ }));
     await user.click(
       within(screen.getByRole('dialog', { name: 'Choose a model' })).getByRole('button', {
         name: /Luna OpenRouter/,
       }),
     );
-    expect(screen.getByRole('button', { name: /OpenRouter · Luna/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Choose model: Luna/ })).toBeTruthy();
     expect(screen.getByLabelText(/Temperature/)).toBeTruthy();
     expect(screen.queryByLabelText('Reasoning effort')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save assistant' }));
@@ -221,3 +222,25 @@ test.each([null, 'existing'])(
     );
   },
 );
+
+test('the compact model label retains routing details and access to model settings', async () => {
+  const user = userEvent.setup();
+  const onSettings = vi.fn();
+  render(ModelPicker, {
+    models: [{ ...models[1], name: 'Anthropic: Claude example' }],
+    providerId: 'openrouter',
+    modelId: models[1].id,
+    onSelect: vi.fn(),
+    onSettings,
+  });
+  const trigger = screen.getByRole('button', { name: 'Choose model: Claude example' });
+  expect(trigger.textContent).not.toContain('Anthropic:');
+  expect(trigger.title).toContain('Anthropic: Claude example · OpenRouter · provider/luna');
+  expect(screen.queryByRole('button', { name: 'Model settings' })).toBeNull();
+  await user.click(trigger);
+  expect(screen.getByRole('button', { name: /Anthropic: Claude example OpenRouter/ })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Model settings' }));
+  expect(onSettings).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});

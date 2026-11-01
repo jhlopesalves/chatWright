@@ -126,7 +126,7 @@
 >
   {#if status}<p class="generation-status" role="status">{status}</p>{/if}
   {#if dragDepth > 0}<p class="drop-hint">Drop files to attach</p>{/if}
-  <div class="composer-controls">
+  <div class="composer">
     <AttachmentPicker
       {attachments}
       disabled={preparing}
@@ -136,13 +136,12 @@
       }}
       {onError}
     />
-  </div>
-  <div class="composer">
     <textarea
       bind:this={textarea}
       bind:value
       oninput={changed}
       aria-label="Message"
+      aria-describedby="composer-keyboard-hint"
       {placeholder}
       rows="1"
       disabled={preparing}
@@ -150,19 +149,19 @@
       onpaste={paste}
       oncompositionstart={() => (composing = true)}
       oncompositionend={() => (composing = false)}></textarea>
-    {#if phase === 'generating'}<button class="stop" type="button" onclick={onStop}
+    {#if phase === 'generating'}<button class="stop send-button" type="button" onclick={onStop}
         ><Icon name="stop" />Stop</button
       >
     {:else}<button
-        class="primary"
+        class="primary send-button"
         type="button"
+        aria-label="Send"
+        title="Send message (Enter)"
         disabled={busy || blocked || (!value.trim() && !attachments.length)}
-        onclick={onSend}><Icon name="send" />Send</button
+        onclick={onSend}><Icon name="send" /><span class="send-label">Send</span></button
       >{/if}
   </div>
-  <small class="composer-hint"
-    >{busy
-      ? 'Draft your next message while the response completes'
-      : 'Enter to send · Shift+Enter for a new line'}</small
+  <small id="composer-keyboard-hint" class="sr-only"
+    >Enter to send · Shift+Enter for a new line</small
   >
 </div>

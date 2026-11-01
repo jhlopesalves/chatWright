@@ -240,3 +240,24 @@ test('FTS results retain message identity, safe snippets and ignore stale respon
   await user.click(result);
   expect(actions.onSelectConversation).toHaveBeenCalledWith('shared', 'matching-turn');
 });
+
+test('home rows show only titles while history retains metadata and empty sections retain creation', async () => {
+  const user = userEvent.setup();
+  const { view } = showSidebar();
+  expect(
+    screen.getByRole('button', { name: 'Shared research', exact: true }).querySelector('small'),
+  ).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Important work', exact: true }).querySelector('small'),
+  ).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Show more', exact: true }));
+  expect(
+    screen.getByRole('button', { name: /Shared research/ }).querySelector('small')?.textContent,
+  ).toContain('Statistics');
+  await user.click(screen.getByRole('button', { name: 'Back to navigation' }));
+  await view.rerender({ assistants: [], folders: [], conversations: [] });
+  expect(screen.queryByText('No folders yet.')).toBeNull();
+  expect(screen.queryByText('No custom assistants yet.')).toBeNull();
+  expect(screen.getByRole('button', { name: 'New folder', exact: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'New assistant', exact: true })).toBeTruthy();
+});

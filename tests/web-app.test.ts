@@ -123,9 +123,9 @@ test('saved web mode loads, patches independently of sending and survives naviga
   await waitFor(() =>
     expect(api.updateConversation).toHaveBeenCalledWith(webConversation.id, { webMode: 'off' }),
   );
-  await u.click(screen.getByRole('button', { name: /^Ordinary chat / }));
+  await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
   expect(screen.getByRole('button', { name: 'Web: Off' })).toBeTruthy();
-  await u.click(screen.getByRole('button', { name: /^Web research / }));
+  await u.click(screen.getByRole('button', { name: 'Web research', exact: true }));
   expect(screen.getByRole('button', { name: 'Web: Off' })).toBeTruthy();
   expect(api.startChat).not.toHaveBeenCalled();
   expect(api.send).not.toHaveBeenCalled();
@@ -162,7 +162,7 @@ test('a lazy new chat persists its selected Auto mode only on first Send', async
 
 test('choosing an incompatible model keeps Auto visible and blocks Send until explicitly Off', async () => {
   const u = await openApp();
-  await u.click(screen.getByRole('button', { name: /OpenRouter · Web model/ }));
+  await u.click(screen.getByRole('button', { name: /Choose model: Web model/ }));
   await u.click(screen.getByRole('button', { name: /^Text model.*OpenRouter/ }));
   await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Continue');
   expect(screen.getByRole('button', { name: 'Web: Auto' })).toBeTruthy();
@@ -207,10 +207,10 @@ test('real web stream status stays with its conversation, streams tokens and sha
   expect(screen.queryByText('Searching the web…')).toBeNull();
   await emitStream({ webStatus: 'searching' });
   await screen.findByText('Searching the web…');
-  await u.click(screen.getByRole('button', { name: /^Ordinary chat / }));
+  await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
   expect(screen.queryByText('Searching the web…')).toBeNull();
   await emitStream({ webStatus: 'reading', delta: 'Current answer' });
-  await u.click(screen.getByRole('button', { name: /^Web research / }));
+  await u.click(screen.getByRole('button', { name: 'Web research', exact: true }));
   await screen.findByText('Reading sources…');
   await screen.findByText('Current answer');
   await u.click(screen.getByRole('button', { name: 'Stop', exact: true }));
@@ -379,8 +379,12 @@ test('one header exposes model, settings and web; palette and sidebar shortcuts 
   const u = await openApp();
   expect(document.querySelectorAll('.chat-header')).toHaveLength(1);
   expect(document.querySelector('.model-bar')).toBeNull();
-  expect(document.querySelector('.chat-header')?.textContent).toContain('OpenRouter');
-  expect(screen.getByRole('button', { name: 'Model settings' })).toBeTruthy();
+  expect(document.querySelector('.chat-header')?.textContent).not.toContain('OpenRouter');
+  expect(screen.queryByRole('button', { name: 'Model settings' })).toBeNull();
+  await u.click(screen.getByRole('button', { name: 'Choose model: Web model' }));
+  await u.click(screen.getByRole('button', { name: 'Model settings' }));
+  expect(screen.getByRole('dialog', { name: 'Conversation model settings' })).toBeTruthy();
+  await u.keyboard('{Escape}');
   await u.keyboard('{Control>}b{/Control}');
   expect(document.querySelector('.app-shell')?.classList.contains('sidebar-collapsed')).toBe(true);
   await u.keyboard('{Control>}k{/Control}');
@@ -397,14 +401,14 @@ test('drafts remain conversation-specific when switching during generation', asy
   await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
   await screen.findByRole('button', { name: 'Stop', exact: true });
   await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Draft in generating chat');
-  await u.click(screen.getByRole('button', { name: /^Ordinary chat / }));
+  await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
   await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Other draft');
-  await u.click(screen.getByRole('button', { name: /^Web research / }));
+  await u.click(screen.getByRole('button', { name: 'Web research', exact: true }));
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty(
     'value',
     'Draft in generating chat',
   );
-  await u.click(screen.getByRole('button', { name: /^Ordinary chat / }));
+  await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty('value', 'Other draft');
 });
 test('an earlier load cannot replace a later visit to the same conversation', async () => {
@@ -419,9 +423,9 @@ test('an earlier load cannot replace a later visit to the same conversation', as
     .mockResolvedValue([]);
   const u = await openApp();
   expect(screen.getByRole('status').textContent).toContain('Loading conversation');
-  await u.click(screen.getByRole('button', { name: /^Ordinary chat / }));
+  await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
   storedHistory.mockResolvedValue([{ ...webMessage, id: 'latest', content: 'Latest visit' }]);
-  await u.click(screen.getByRole('button', { name: /^Web research / }));
+  await u.click(screen.getByRole('button', { name: 'Web research', exact: true }));
   await screen.findByText('Latest visit');
   finish([{ ...webMessage, id: 'stale', content: 'Stale visit' }]);
   await waitFor(() => expect(screen.queryByText('Stale visit')).toBeNull());
@@ -443,10 +447,10 @@ test('attachment ingestion failures remain attached to the initiating conversati
   );
   await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
   await waitFor(() => expect(api.ingestAttachment).toHaveBeenCalledOnce());
-  await u.click(screen.getByRole('button', { name: /^Ordinary chat / }));
+  await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
   reject(new Error('Attachment could not be read'));
   await waitFor(() => expect(screen.queryByText('Attachment could not be read')).toBeNull());
-  await u.click(screen.getByRole('button', { name: /^Web research / }));
+  await u.click(screen.getByRole('button', { name: 'Web research', exact: true }));
   expect(await screen.findByText('Attachment could not be read')).toBeTruthy();
   expect(screen.getByText('notes.md')).toBeTruthy();
   expect(api.send).not.toHaveBeenCalled();

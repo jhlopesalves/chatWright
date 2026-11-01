@@ -5,6 +5,7 @@
   export let onClose: () => void;
   export let dirty = false;
   export let wide = false;
+  export let initialFocus: 'control' | 'dialog' = 'control';
   let dialog: HTMLDivElement;
   let previousFocus: HTMLElement | null = null;
   let confirmDiscard = false;
@@ -48,6 +49,10 @@
     tick().then(focusFirst);
   }
   function focusFirst() {
+    if (initialFocus === 'dialog') {
+      dialog?.focus();
+      return;
+    }
     const target =
       dialog?.querySelector<HTMLElement>(
         '.dialog-body input:not(:disabled), .dialog-body textarea:not(:disabled), .dialog-body select:not(:disabled), .dialog-body button:not(:disabled)',
@@ -84,13 +89,17 @@
         last = focusable[focusable.length - 1];
       if (
         event.shiftKey &&
-        (document.activeElement === first || !dialog.contains(document.activeElement))
+        (document.activeElement === first ||
+          document.activeElement === dialog ||
+          !dialog.contains(document.activeElement))
       ) {
         event.preventDefault();
         last.focus();
       } else if (
         !event.shiftKey &&
-        (document.activeElement === last || !dialog.contains(document.activeElement))
+        (document.activeElement === last ||
+          document.activeElement === dialog ||
+          !dialog.contains(document.activeElement))
       ) {
         event.preventDefault();
         first.focus();
@@ -106,6 +115,7 @@
     class:wide
     class="dialog"
     role="dialog"
+    tabindex="-1"
     aria-modal="true"
     aria-label={title}
   >

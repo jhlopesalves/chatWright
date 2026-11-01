@@ -187,7 +187,7 @@ test('the application renders one navigation surface beside chat and keeps assis
   );
 });
 
-test('folder assignment is available through More while the model toolbar stays compact', async () => {
+test('folder assignment is available through conversation actions while the model toolbar stays compact', async () => {
   const user = userEvent.setup();
   vi.mocked(api.folders).mockResolvedValue([
     { id: 'university', name: 'University', createdAt: '' },
@@ -197,7 +197,7 @@ test('folder assignment is available through More while the model toolbar stays 
   expect(document.querySelector('.model-bar select')).toBeNull();
   expect(document.querySelector('.model-bar input[type="radio"]')).toBeNull();
   expect(screen.getByRole('button', { name: 'Expand folder University' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Model settings', exact: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Model settings', exact: true })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
   expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
   expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeTruthy();

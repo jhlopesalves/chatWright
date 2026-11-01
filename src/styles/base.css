@@ -8,9 +8,10 @@ body,
   margin: 0;
 }
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: var(--color-app);
+  color: var(--color-text-primary);
   font-size: var(--text-body);
+  line-height: 1.5;
 }
 button,
 input,
@@ -21,43 +22,54 @@ select {
 button {
   cursor: pointer;
   touch-action: manipulation;
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
 }
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.5;
 }
 input,
 textarea,
 select {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-medium);
-  color: var(--text);
-  padding: 9px 11px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-structural);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  padding: var(--space-2) var(--space-3);
   min-width: 0;
+  font-size: var(--text-control);
+  min-height: var(--control-height);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-text-tertiary);
+  opacity: 1;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  min-height: auto;
+  accent-color: var(--color-accent);
 }
 textarea {
   resize: vertical;
   line-height: 1.5;
 }
-input:focus,
-textarea:focus,
-select:focus,
-button:focus-visible {
-  outline: 2px solid var(--accent);
+:where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 label {
   display: block;
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
 }
 label input:not([type='checkbox']),
 label textarea,
 label select {
   display: block;
   width: 100%;
-  margin-top: 7px;
+  margin-top: var(--space-field);
 }
 h1,
 h2,
@@ -65,44 +77,47 @@ h3,
 p {
   margin-top: 0;
 }
+h1,
+h2,
+h3,
+strong {
+  font-weight: var(--weight-semibold);
+}
 h1 {
-  font-size: 1.07rem;
-  letter-spacing: 0.01em;
+  font-size: var(--text-app);
 }
 h2 {
   font-size: var(--text-heading);
 }
 h3 {
-  font-size: 0.97rem;
+  font-size: var(--text-title);
 }
 .muted,
 .hint {
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }
 .hint {
   font-size: var(--text-meta);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 .pad {
   padding: var(--space-3);
 }
-.error,
-.inline-error {
-  color: var(--danger);
+.error {
+  color: var(--color-danger);
 }
 .small {
   font-size: var(--text-meta);
 }
 .warning,
 .budget-warning {
-  color: var(--warning);
+  color: var(--color-warning);
 }
 .loading {
   display: grid;
   place-items: center;
   height: 100%;
 }
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -122,17 +137,11 @@ button:has(svg) {
   justify-content: center;
   gap: var(--space-2);
 }
-a:focus-visible,
-summary:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
 summary {
   cursor: pointer;
 }
 kbd {
   font-family: inherit;
   font-size: var(--text-meta);
-  color: var(--muted);
+  color: var(--color-text-tertiary);
 }

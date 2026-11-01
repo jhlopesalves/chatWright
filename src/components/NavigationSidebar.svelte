@@ -353,7 +353,7 @@
                 </div>
               {/if}
             </div>
-          {:else}<p class="muted nav-empty">No custom assistants yet.</p>{/each}
+          {/each}
         </div>
       {/if}
       <div class="section-head spaced">
@@ -407,7 +407,7 @@
                 </div>
               {/if}
             </div>
-          {:else}<p class="muted nav-empty">No folders yet.</p>{/each}
+          {/each}
         </div>
       {/if}
       {#if navigation.pinned.length}
@@ -417,7 +417,6 @@
             <ConversationNavItem
               {conversation}
               selected={selectedConversationId === conversation.id}
-              subtitle={subtitle(conversation)}
               onSelect={onSelectConversation}
             />
           {/each}
@@ -440,10 +439,9 @@
             <ConversationNavItem
               {conversation}
               selected={selectedConversationId === conversation.id}
-              subtitle={subtitle(conversation)}
               onSelect={onSelectConversation}
             />
-          {:else}<p class="muted nav-empty">No recent conversations.</p>{/each}
+          {/each}
           {#if navigation.recents.length > 5}<button class="show-more" onclick={() => openAll()}
               >Show more</button
             >{/if}
@@ -482,6 +480,7 @@
           {#each searchResults as result, index (`${result.conversationId}:${result.messageId}:${result.category}:${index}`)}
             <button
               class="search-result conversation-nav-item"
+              class:active={selectedConversationId === result.conversationId}
               onclick={() => onSelectConversation(result.conversationId, result.messageId)}
               aria-current={selectedConversationId === result.conversationId ? 'page' : undefined}
             >

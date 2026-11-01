@@ -7,10 +7,10 @@
 }
 .markdown pre {
   overflow: auto;
-  background: #17202a;
-  color: #e8eef4;
+  background: var(--color-code-bg);
+  color: var(--color-code-text);
   padding: 14px;
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-card);
   font-size: 0.86em;
   line-height: 1.5;
 }
@@ -25,14 +25,14 @@
   padding-left: 1.5em;
 }
 .markdown a {
-  color: var(--accent);
+  color: var(--color-accent);
   overflow-wrap: anywhere;
 }
 .markdown .code-block {
   margin: 1em 0;
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-card);
   overflow: hidden;
-  background: #17202a;
+  background: var(--color-code-bg);
   border: 0;
 }
 .markdown .code-block figcaption {
@@ -40,7 +40,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 5px var(--space-3);
-  color: #cbd8e3;
+  color: var(--color-code-muted);
   font-size: var(--text-meta);
   border-bottom: 0;
 }
@@ -49,42 +49,42 @@
   border-radius: 0;
 }
 .markdown .code-copy {
-  border: 1px solid #607080;
+  border: 1px solid var(--color-code-border);
   background: transparent;
-  color: #e8eef4;
+  color: var(--color-code-text);
   padding: 3px var(--space-2);
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-control);
 }
 .markdown .hljs-keyword,
 .markdown .hljs-selector-tag,
 .markdown .hljs-literal {
-  color: #c9a7f4;
+  color: var(--color-syntax-keyword);
 }
 .markdown .hljs-string,
 .markdown .hljs-attr {
-  color: #a9d7a2;
+  color: var(--color-syntax-string);
 }
 .markdown .hljs-number,
 .markdown .hljs-built_in {
-  color: #f3c585;
+  color: var(--color-syntax-number);
 }
 .markdown .hljs-comment,
 .markdown .hljs-quote {
-  color: #9aaaba;
+  color: var(--color-syntax-comment);
 }
 .markdown .hljs-title,
 .markdown .hljs-function {
-  color: #91c8ee;
+  color: var(--color-syntax-function);
 }
 .markdown code:not(pre code) {
-  background: var(--surface2);
+  background: var(--color-surface-subtle);
   padding: 2px 4px;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-control);
 }
 .markdown blockquote {
-  border-left: 3px solid var(--border);
+  border-left: 3px solid var(--color-border-subtle);
   padding-left: 14px;
-  color: var(--muted);
+  color: var(--color-text-secondary);
   margin-left: 0;
 }
 .markdown table {
@@ -94,7 +94,7 @@
 }
 .markdown th,
 .markdown td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border-subtle);
   padding: 6px 10px;
 }
 

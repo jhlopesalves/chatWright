@@ -15,6 +15,7 @@
   export let modelId: string;
   export let providerId: ProviderId;
   export let onSelect: (providerId: ProviderId, id: string) => void;
+  export let onSettings: (() => void) | undefined = undefined;
   let query = '';
   let recent: string[] = [];
   let detail: Model | undefined;
@@ -35,6 +36,13 @@
   let trigger: HTMLButtonElement;
   let searchInput: HTMLInputElement;
   $: selected = models.find((m) => m.providerId === providerId && m.id === modelId);
+  // OpenRouter catalogue names commonly prefix the human name with the vendor.
+  // Keep the full catalogue name and route in the picker and trigger tooltip.
+  $: displayName = selected
+    ? selected.providerId === 'openrouter'
+      ? selected.name.replace(/^[^:]+:\s+/, '')
+      : selected.name
+    : modelId || 'Choose a model';
   $: groups = catalogueGroups(models, query);
   $: knownDirect = groups.knownDirect;
   $: openRouter = groups.openRouter;
@@ -130,15 +138,10 @@
     onclick={toggle}
     aria-haspopup="dialog"
     aria-expanded={open}
-    title={`${providerName(providerId)} · ${modelId}${selected?.providerId === 'openai' && selected.responsesCompatible !== true ? ' · compatibility unverified' : ''}`}
+    aria-label={`Choose model: ${displayName}`}
+    title={`${selected?.name ?? modelId} · ${providerName(providerId)} · ${modelId}${selected?.providerId === 'openai' && selected.responsesCompatible !== true ? ' · compatibility unverified' : ''}`}
   >
-    <span
-      >{selected
-        ? `${providerName(selected.providerId)} · ${selected.name}`
-        : modelId
-          ? `${providerName(providerId)} · ${modelId}`
-          : 'Choose a model'}</span
-    >
+    <span>{displayName}</span>
     <Icon name="down" size={14} />
   </button>
   {#if open}
@@ -215,6 +218,18 @@
         {/each}
       </div>
       {#if detail}<ModelDetails model={detail} />{/if}
+      {#if onSettings}
+        <div class="model-picker-footer">
+          <button
+            class="ghost model-settings-action"
+            type="button"
+            onclick={() => {
+              close(true);
+              onSettings?.();
+            }}><Icon name="settings" />Model settings</button
+          >
+        </div>
+      {/if}
     </div>
   {/if}
 </div>

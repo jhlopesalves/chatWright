@@ -3,19 +3,20 @@
 }
 @media (max-width: 900px) {
   .app-shell {
-    grid-template-columns: clamp(230px, 28vw, 270px) minmax(0, 1fr);
+    grid-template-columns: clamp(230px, 28vw, 260px) minmax(0, 1fr);
+  }
+  .nav-head {
+    padding-inline: var(--space-3);
+    gap: 0;
   }
   .chat-header {
-    gap: 3px;
-    padding: var(--space-2);
-    flex-wrap: wrap;
+    padding-inline: var(--space-3);
   }
-  .chat-header .subtle {
-    font-size: 0.7rem;
+  .model-popover {
+    width: min(480px, calc(100vw - 310px));
   }
   .composer-wrap {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
+    padding-inline: var(--space-4);
   }
 }
 @media (max-width: 700px) {
@@ -23,14 +24,17 @@
     display: block;
   }
   .mobile-only {
-    display: block;
+    display: inline-flex;
   }
-  .navigation {
+  .desktop-only {
+    display: none;
+  }
+  .navigation,
+  .navigation.collapsed {
+    display: flex;
     position: fixed;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: min(310px, 86vw);
+    inset: 0 auto 0 0;
+    width: min(310px, 88vw);
     z-index: 22;
     transform: translateX(-101%);
     transition: transform 0.18s ease;
@@ -43,10 +47,13 @@
     visibility: visible;
     pointer-events: auto;
   }
+  .nav-head {
+    min-height: 68px;
+  }
   .drawer-shade {
     position: fixed;
     inset: 0;
-    background: #0008;
+    background: var(--color-backdrop);
     z-index: 21;
     border: 0;
     width: 100%;
@@ -57,117 +64,16 @@
     z-index: 5;
     padding-top: env(safe-area-inset-top);
   }
-  .chat-header .subtle {
-    min-height: 40px;
-  }
-  .message-list {
-    padding: 18px 15px 35px;
-    min-width: 0;
-    width: 100%;
-  }
-  .markdown pre {
-    max-width: calc(100vw - 30px);
-  }
-  .message.user {
-    margin-left: 7%;
-    padding: 11px 13px;
-  }
-  .composer-wrap {
-    padding: var(--space-2) 10px calc(var(--space-2) + env(safe-area-inset-bottom));
-  }
-  .composer-hint {
-    display: none;
-  }
-  .dialog {
-    max-height: calc(100dvh - var(--space-6));
-  }
-  .dialog-body {
-    padding: 15px;
-  }
-  .generation-grid {
-    grid-template-columns: 1fr;
-  }
-  .settings-layout {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .settings-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-  }
-  .settings-content {
-    min-height: 270px;
-  }
-  .usage-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .scope-switch button {
-    padding: var(--space-2) 5px;
-    font-size: var(--text-meta);
-  }
-  .chat-heading small {
-    font-size: var(--text-meta);
-  }
-  .welcome {
-    padding: var(--space-4);
-  }
-
-  .desktop-only {
-    display: none;
-  }
-  .navigation.collapsed {
-    display: flex;
-  }
-  .chat-context .web-control {
-    min-height: 36px;
-    padding: var(--space-1) var(--space-2);
-    flex: none;
-    font-size: var(--text-meta);
-  }
-  .chat-header .actions-trigger {
-    padding-inline: var(--space-2);
-    font-size: var(--text-meta);
-  }
-  .model-popover {
-    position: fixed;
-    top: max(85px, env(safe-area-inset-top));
-    left: var(--space-2);
-    width: calc(100vw - 16px);
-    max-height: calc(100dvh - 130px);
-  }
-  .model-results {
-    max-height: 45dvh;
-  }
-  .message-actions {
-    opacity: 1;
-  }
-  .command-results button {
-    flex-wrap: wrap;
-  }
-  .composer textarea {
-    max-height: min(200px, 25dvh);
-  }
-  .branch-provenance {
-    padding: var(--space-2) var(--space-4);
-  }
-  .toast-error {
-    top: calc(var(--space-2) + env(safe-area-inset-top));
-  }
-
   .chat-header {
-    flex: none;
     padding: var(--space-2);
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: var(--touch-target-size) minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0 4px;
+    gap: 0 var(--space-1);
   }
   .chat-header > .icon-button {
     grid-row: 1;
     grid-column: 1;
-    width: 44px;
-    min-width: 44px;
   }
   .chat-heading {
     display: contents;
@@ -175,7 +81,7 @@
   .chat-heading > strong {
     grid-row: 1;
     grid-column: 2;
-    padding: 0 4px;
+    padding: 0 var(--space-1);
   }
   .chat-header > .conversation-actions {
     grid-row: 1;
@@ -184,36 +90,125 @@
   .chat-context {
     grid-row: 2;
     grid-column: 1 / -1;
-    flex-wrap: nowrap;
-    gap: 0;
+    gap: var(--space-1);
   }
   .chat-context .model-picker {
     flex: 1;
   }
-  .chat-header button,
-  .chat-header .actions-trigger,
-  .chat-context .web-control,
-  .chat-context .model-trigger {
-    min-height: 44px;
-  }
-  .chat-context .icon-button {
-    min-width: 44px;
-  }
-  .chat-context .web-control svg {
-    display: none;
-  }
   .chat-heading > small {
     grid-column: 2 / -1;
-    font-size: var(--text-meta);
-    color: var(--muted);
+    padding-inline: var(--space-1);
   }
+  .chat-header .icon-button,
+  .chat-context .model-trigger,
   .navigation .icon-button,
-  .message-actions button {
-    min-height: 44px;
-    min-width: 44px;
+  .row-action,
+  .message-actions button,
+  .dialog header .ghost,
+  .attachment-remove,
+  .composer .attach-button {
+    min-height: var(--touch-target-size);
+    min-width: var(--touch-target-size);
+    height: var(--touch-target-size);
+  }
+  .new-chat,
+  .container-disclosure,
+  .conversation-nav-item,
+  .nav-bottom button,
+  .child-action,
+  .show-more,
+  .archive-link,
+  .settings-nav button,
+  .conversation-menu button {
+    min-height: var(--touch-target-size);
+  }
+  .model-popover {
+    position: fixed;
+    top: calc(112px + env(safe-area-inset-top));
+    left: var(--space-2);
+    width: calc(100vw - 2 * var(--space-2));
+    max-height: calc(100dvh - 136px - env(safe-area-inset-top));
+  }
+  .model-results {
+    max-height: 40dvh;
+  }
+  .message-list {
+    padding: var(--space-6) var(--space-4) 40px;
+    min-width: 0;
+    width: 100%;
+  }
+  .message.user {
+    margin-left: 5%;
+    padding: var(--space-3);
+  }
+  .composer-wrap {
+    padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+  .composer {
+    gap: var(--space-1);
+  }
+  .composer .send-button {
+    min-height: var(--touch-target-size);
+  }
+  .composer .primary.send-button {
+    width: var(--touch-target-size);
+    min-width: var(--touch-target-size);
+    padding: 0;
+  }
+  .send-label {
+    display: none;
+  }
+  .composer textarea {
+    max-height: min(200px, 25dvh);
+    min-height: var(--touch-target-size);
+  }
+  .modal-backdrop {
+    padding: var(--space-2);
+  }
+  .dialog {
+    max-height: calc(100dvh - var(--space-4));
+  }
+  .dialog header,
+  .dialog footer {
+    padding: var(--space-3) var(--space-4);
+  }
+  .dialog-body {
+    padding: var(--space-4);
+  }
+  .generation-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-layout {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+  .settings-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settings-content {
+    min-height: 270px;
+  }
+  .usage-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scope-switch button {
+    padding-inline: var(--space-1);
+    font-size: var(--text-meta);
+  }
+  .command-results button {
+    flex-wrap: wrap;
+  }
+  .welcome {
+    padding: var(--space-4);
+  }
+  .branch-provenance {
+    padding-inline: var(--space-4);
+  }
+  .toast-error {
+    top: calc(var(--space-2) + env(safe-area-inset-top));
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

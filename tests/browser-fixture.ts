@@ -7,7 +7,14 @@ import App from '../src/App.svelte';
 import { api } from '../src/lib/api';
 import { applyAppearance, loadAppearance } from '../src/lib/appearance';
 import { webMessage, webModel, webSettings, webConversation, webUsage } from './web-fixtures';
-import type { Attachment, Conversation, Message, StreamEvent } from '../src/lib/types';
+import type {
+  Assistant,
+  Attachment,
+  Conversation,
+  Message,
+  Model,
+  StreamEvent,
+} from '../src/lib/types';
 import 'katex/dist/katex.min.css';
 import '../src/style.css';
 import pdfUrl from './fixtures/preview.pdf?url';
@@ -18,6 +25,9 @@ const count = Number(query.get('count') ?? 20);
 const rich = query.get('rich') === 'true';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
+const populatedNavigation = query.get('navigation') === 'populated';
+const emptyNavigation = query.get('navigation') === 'empty';
+const longLabels = query.get('labels') === 'long';
 const theme = query.get('theme') as 'light' | 'dark' | 'system' | null;
 applyAppearance({ ...loadAppearance(), ...(theme ? { theme } : {}) });
 if (theme)
@@ -102,6 +112,30 @@ let conversations: Conversation[] = [
     branchedFromMessageId: 'm-5',
   },
 ];
+if (longLabels)
+  conversations[0].title =
+    'A careful comparison of corpus sampling, annotation decisions and uncertainty across several unusually long research conversations';
+if (populatedNavigation) {
+  conversations[0].assistantId = 'assistant-0';
+  conversations[0].folderId = 'f';
+  conversations[1].pinned = true;
+}
+if (emptyNavigation) conversations = [];
+const fixtureAssistants: Assistant[] = populatedNavigation
+  ? Array.from({ length: 12 }, (_, i) => ({
+      id: `assistant-${i}`,
+      name:
+        i === 0 ? 'Corpus linguistics and statistical modelling' : `Research assistant ${i + 1}`,
+      description: 'Synthetic visual fixture',
+      avatar: '',
+      instructions: '',
+      providerId: 'openrouter',
+      modelId: webModel.id,
+      generationSettings: {},
+      createdAt: '2026-10-07',
+      updatedAt: '2026-10-07',
+    }))
+  : [];
 const technical =
   String.raw`## Regression and uncertainty
 
@@ -198,25 +232,45 @@ let active: {
   message: Message;
   timer: ReturnType<typeof setInterval>;
 } | null = null;
+const fixtureModels: Model[] = [
+  {
+    ...webModel,
+    name: longLabels
+      ? 'Anthropic: Claude example with an unusually long model name and extended context'
+      : webModel.name,
+  },
+  {
+    ...webModel,
+    providerId: 'openai' as const,
+    id: 'gpt-6.1-sol',
+    name: 'GPT-6.1 Sol',
+    responsesCompatible: true,
+  },
+];
 const updates = {
-  settings: async () => webSettings,
-  assistants: async () => [],
-  folders: async () => [{ id: 'f', name: 'Research', createdAt: '2026-10-07' }],
-  models: async () => [
-    webModel,
-    {
-      ...webModel,
-      providerId: 'openai' as const,
-      id: 'gpt-6.1-sol',
-      name: 'GPT-6.1 Sol',
-      responsesCompatible: true,
-    },
-  ],
+  settings: async () => ({
+    ...webSettings,
+    ...(query.get('budget') === 'zero' ? { monthlyBudget: 0 } : {}),
+  }),
+  assistants: async () => fixtureAssistants,
+  folders: async () =>
+    emptyNavigation
+      ? []
+      : populatedNavigation
+        ? Array.from({ length: 18 }, (_, i) => ({
+            id: i === 0 ? 'f' : `folder-${i}`,
+            name:
+              i === 0 ? 'Longitudinal corpus annotation and analysis' : `Research folder ${i + 1}`,
+            createdAt: '2026-10-07',
+          }))
+        : [{ id: 'f', name: 'Research', createdAt: '2026-10-07' }],
+  models: async () => fixtureModels,
   quickChatRoute: async () => ['openrouter', webModel.id] as ['openrouter', string],
   conversations: async () => [...conversations],
   messagePage: async (id: string, input = {}) => historyPage(histories.get(id) ?? [], input),
   usage: async () => webUsage,
-  refreshModels: async () => [webModel],
+  refreshModels: async (providerId) =>
+    fixtureModels.filter((model) => model.providerId === providerId),
   generationResult: async (id: string, messageId: string) => ({
     conversation: conversations.find((c) => c.id === id)!,
     message: histories.get(id)!.find((m) => m.id === messageId)!,
@@ -264,7 +318,7 @@ const updates = {
   discardAttachments: async () => {},
   startChat: async (input: Partial<Conversation>, content: string) => {
     const conversation = {
-      ...conversations[0],
+      ...webConversation,
       ...input,
       id: crypto.randomUUID(),
       title: content.slice(0, 50),

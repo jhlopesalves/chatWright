@@ -224,7 +224,7 @@ test('Web settings expose only supported engines and bounded budgets, and save t
   const onSave = vi.fn(async () => {});
   render(SettingsEditor, { settings: webSettings, onSave, onClose: vi.fn(), onRefresh: vi.fn() });
   const u = userEvent.setup();
-  await u.click(screen.getByRole('button', { name: 'Web access' }));
+  await u.click(screen.getByRole('button', { name: 'Web', exact: true }));
   expect(
     [...screen.getByLabelText('OpenRouter search engine').querySelectorAll('option')].map(
       (o) => o.value,
@@ -293,7 +293,7 @@ test('the persisted numeric tool-call budget has its default selected in the nat
     onClose: vi.fn(),
     onRefresh: vi.fn(),
   });
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Web access' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Web', exact: true }));
   expect(screen.getByLabelText('Maximum web tool calls per response')).toHaveProperty('value', '3');
 });
 
