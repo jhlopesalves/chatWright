@@ -166,7 +166,7 @@ test('the application renders one navigation surface beside chat and keeps assis
   expect(document.querySelectorAll('.app-shell > aside')).toHaveLength(1);
   expect(document.querySelector('.conversation-sidebar')).toBeNull();
   expect(document.querySelector('.app-shell > main.chat-area')).toBeTruthy();
-  expect(screen.getByRole('button', { name: /Existing chat/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Existing chat/ })).toBeTruthy();
 
   await user.click(screen.getByRole('button', { name: 'Expand assistant Statistics' }));
   await user.click(screen.getByRole('button', { name: 'New conversation with Statistics' }));
@@ -211,6 +211,68 @@ test('folder assignment is available through conversation actions while the mode
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
   expect(screen.getByRole('menuitem', { name: 'Delete conversation' })).toBeTruthy();
+});
+
+test('sidebar actions manage another chat without changing the selected conversation and restore through Settings history', async () => {
+  const user = userEvent.setup();
+  const other = { ...existing, id: 'other', title: 'Other chat' };
+  vi.mocked(api.conversations).mockResolvedValue([existing, other]);
+  vi.mocked(api.updateConversation).mockImplementation(async (id, patch) => ({
+    ...other,
+    id,
+    ...patch,
+  }));
+  render(App);
+  await screen.findByRole('main');
+  await user.click(screen.getByRole('button', { name: 'Actions for Other chat' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Pin' }));
+  await waitFor(() =>
+    expect(api.updateConversation).toHaveBeenLastCalledWith('other', { pinned: true }),
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: 'Other chat', exact: true }),
+  );
+  expect(
+    screen.getByRole('button', { name: 'Existing chat', exact: true }).getAttribute('aria-current'),
+  ).toBe('page');
+  await user.click(screen.getByRole('button', { name: 'Actions for Other chat' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Archive' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Other chat', exact: true })).toBeNull(),
+  );
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Personal Chat' }));
+  expect(document.querySelector('.chat-heading')?.textContent).toContain('Existing chat');
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  await user.click(screen.getByRole('button', { name: 'Data & history' }));
+  await user.click(screen.getByRole('button', { name: 'Archived conversations' }));
+  expect(screen.getByRole('button', { name: 'Other chat', exact: true })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'All conversations' }));
+  await user.click(screen.getByRole('button', { name: 'Actions for Other chat' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Restore' }));
+  await waitFor(() =>
+    expect(api.updateConversation).toHaveBeenLastCalledWith('other', { archived: false }),
+  );
+  expect(document.querySelector('.chat-heading')?.textContent).toContain('Existing chat');
+  await user.click(screen.getByRole('button', { name: 'Back to navigation' }));
+  expect(screen.getByRole('button', { name: 'Other chat', exact: true })).toBeTruthy();
+});
+
+test('opening Usage from Settings keeps the background inert until the new dialog closes', async () => {
+  const user = userEvent.setup();
+  render(App);
+  await screen.findByRole('main');
+  // jsdom has no inert implementation; establish the browser's initial value.
+  (document.querySelector('.app-shell') as HTMLElement).inert = false;
+  const opener = screen.getByRole('button', { name: 'Settings' });
+  await user.click(opener);
+  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
+  await user.click(screen.getByRole('button', { name: 'Open Usage' }));
+  const usageDialog = await screen.findByRole('dialog', { name: 'Usage and cost' });
+  await waitFor(() => expect(document.querySelector('.app-shell')).toHaveProperty('inert', true));
+  expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  await user.click(within(usageDialog).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(document.querySelector('.app-shell')).toHaveProperty('inert', false));
+  expect(document.activeElement).toBe(opener);
 });
 
 const folders: Folder[] = [
@@ -295,9 +357,10 @@ test.each([
         .getAttribute('aria-current'),
     ).toBe('page');
     const recents = within(view.container.querySelector('#recent-nav') as HTMLElement);
-    expect(recents.getAllByRole('button')).toHaveLength(2);
+    expect(view.container.querySelectorAll('#recent-nav .conversation-nav-item')).toHaveLength(2);
+    expect(recents.getAllByRole('button', { name: /^Actions for / })).toHaveLength(2);
     expect(
-      recents.getByRole('button', { name: /Existing chat/ }).getAttribute('aria-current'),
+      recents.getByRole('button', { name: /^Existing chat/ }).getAttribute('aria-current'),
     ).toBe('page');
     expect(view.container.querySelector('.chat-heading')?.textContent).toContain('Existing chat');
     expect(view.container.querySelector('.message-list')).toBe(messageList);
@@ -386,8 +449,12 @@ test('folder movement preserves pinned and archived states', async () => {
   vi.mocked(api.updateConversation).mockResolvedValue({ ...archived, folderId: 'coding' });
   render(App);
   await screen.findByRole('main');
+  expect(screen.queryByRole('button', { name: 'Archived conversations' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  await user.click(screen.getByRole('button', { name: 'Data & history' }));
   await user.click(screen.getByRole('button', { name: 'Archived conversations' }));
-  await user.click(screen.getByRole('button', { name: /Existing chat/ }));
+  expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Existing chat/ }));
   await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
   await user.click(screen.getByRole('menuitem', { name: 'Move to folder…' }));
   await user.click(screen.getByRole('radio', { name: 'Coding' }));
@@ -401,7 +468,7 @@ test('folder movement preserves pinned and archived states', async () => {
   expect(api.updateConversation).toHaveBeenCalledExactlyOnceWith(existing.id, {
     folderId: 'coding',
   });
-  expect(screen.getByRole('button', { name: /Existing chat/ }).getAttribute('aria-current')).toBe(
+  expect(screen.getByRole('button', { name: /^Existing chat/ }).getAttribute('aria-current')).toBe(
     'page',
   );
 });
@@ -429,9 +496,9 @@ test('Stop follows the selected conversation stream and completion restores Send
   expect(screen.queryByRole('button', { name: 'Retry response' })).toBeNull();
 
   storedHistory.mockImplementation(async (id) => (id === existing.id ? [sentUser, partial] : []));
-  await user.click(screen.getByRole('button', { name: /Other chat/ }));
+  await user.click(screen.getByRole('button', { name: /^Other chat/ }));
   expect(await screen.findByRole('button', { name: 'Send', exact: true })).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /Existing chat/ }));
+  await user.click(screen.getByRole('button', { name: /^Existing chat/ }));
   await user.click(await screen.findByRole('button', { name: 'Stop', exact: true }));
   expect(api.stop).toHaveBeenCalledExactlyOnceWith(existing.id);
 

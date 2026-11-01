@@ -6,6 +6,7 @@
     AssistantInput,
     Conversation,
     ConversationPatch,
+    ConversationAction,
     Folder,
     GenerationSettings,
     Message,
@@ -494,6 +495,27 @@
     });
     if (title?.trim()) await patchConversation(c.id, { title: title.trim() });
   }
+  function conversationAction(action: ConversationAction, conversation: Conversation) {
+    switch (action) {
+      case 'rename':
+        return void renameConversation(conversation);
+      case 'pin':
+        return void patchConversation(conversation.id, { pinned: !conversation.pinned });
+      case 'archive':
+        return void patchConversation(conversation.id, { archived: !conversation.archived });
+      case 'move':
+        movingConversation = conversation;
+        return;
+      case 'delete':
+        return void removeConversation(conversation);
+    }
+  }
+  async function showHistory(archived: boolean) {
+    sidebarCollapsed = false;
+    if (narrowViewport) drawerOpen = true;
+    await tick();
+    await sidebar.openHistory(archived);
+  }
   async function removeConversation(c: Conversation) {
     if (
       (await askAction({
@@ -602,11 +624,20 @@
       drawerOpen = false;
       currentWebStatus = null;
       void monthlyUsage.refresh();
+      return branch;
     } catch (e) {
       error = errorText(e);
     } finally {
       branching = false;
     }
+  }
+  async function regenerateFrom(prompt: Message) {
+    // The existing branch API retains the exact prefix and persisted attachments.
+    // Retry then generates from that user turn, without replaying the old answer.
+    const branch = await branchFrom(prompt);
+    if (!branch) return;
+    await tick();
+    if (selectedConversationId === branch.id && !messagesLoading) await send(true);
   }
   async function send(retry = false) {
     if (!selectedConversationId || isSending(selectedConversationId)) return;
@@ -782,7 +813,7 @@
       onFolderAction={folderAction}
       onSelectConversation={(id, messageId) =>
         openConversation(id, messageId).catch((e) => (error = errorText(e)))}
-      onUsage={showUsage}
+      onConversationAction={conversationAction}
       onSettings={() => (settingsOpen = true)}
     />
     {#if drawerOpen}<button
@@ -815,12 +846,6 @@
                   patchConversation(currentConversation!.id, { providerId, modelId })}
                 onSettings={() => editConversationSettings(currentConversation!)}
               />
-              <WebControl
-                mode={currentConversation.webMode ?? 'off'}
-                model={selectedModel}
-                disabled={currentSending}
-                onChange={(webMode) => patchConversation(currentConversation!.id, { webMode })}
-              />
             </div>
             {#if currentPending}<small
                 >Unsaved{currentAssistant ? ` · ${currentAssistant.name}` : ''}</small
@@ -829,15 +854,7 @@
           <ConversationActions
             conversation={currentConversation}
             pending={currentPending}
-            onRename={() => renameConversation(currentConversation!)}
-            onPin={() =>
-              patchConversation(currentConversation!.id, { pinned: !currentConversation!.pinned })}
-            onArchive={() =>
-              patchConversation(currentConversation!.id, {
-                archived: !currentConversation!.archived,
-              })}
-            onMove={() => (movingConversation = currentConversation)}
-            onDelete={() => removeConversation(currentConversation!)}
+            onAction={conversationAction}
           />
         </header>
         {#if currentConversation.branchedFromConversationId || messages.some((message) => message.historyCopy)}
@@ -873,6 +890,7 @@
             })}
           onBranch={branchFrom}
           onRetry={() => send(true)}
+          onRegenerate={regenerateFrom}
         >
           <div slot="empty" class="empty-chat">
             {#if currentAssistant}<Avatar
@@ -924,7 +942,15 @@
             onSend={() => send()}
             onStop={stopGeneration}
             onError={setComposerError}
-          />
+          >
+            <WebControl
+              slot="tools"
+              mode={currentConversation.webMode ?? 'off'}
+              model={selectedModel}
+              disabled={currentSending}
+              onChange={(webMode) => patchConversation(currentConversation!.id, { webMode })}
+            />
+          </Composer>
         </div>
       {:else}
         <div class="welcome">
@@ -967,6 +993,8 @@
       await refreshModels(providerId);
       if (error) throw new Error(error);
     }}
+    onHistory={showHistory}
+    onUsage={showUsage}
     onClose={() => (settingsOpen = false)}
   />{/if}
 {#if usageOpen}<UsagePanel

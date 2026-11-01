@@ -9,6 +9,7 @@
   let dialog: HTMLDivElement;
   let previousFocus: HTMLElement | null = null;
   let confirmDiscard = false;
+  let afterClose: (() => void) | undefined;
   onMount(() => {
     previousFocus = document.activeElement as HTMLElement | null;
     const disabled: { element: HTMLElement; inert: boolean }[] = [];
@@ -39,13 +40,26 @@
       keepEditing();
       return;
     }
+    requestClose();
+  }
+  /** Settings navigation uses the same unsaved-change guard as ordinary close. */
+  export function requestClose(next?: () => void) {
+    afterClose = next;
     if (dirty) {
       confirmDiscard = true;
       tick().then(() => dialog?.querySelector<HTMLElement>('.keep-editing')?.focus());
-    } else onClose();
+    } else finishClose();
+  }
+  function finishClose() {
+    const next = afterClose;
+    afterClose = undefined;
+    onClose();
+    // Let this dialog restore its inert siblings before mounting a replacement.
+    if (next) void tick().then(next);
   }
   function keepEditing() {
     confirmDiscard = false;
+    afterClose = undefined;
     tick().then(focusFirst);
   }
   function focusFirst() {
@@ -130,7 +144,7 @@
       <footer>
         <button class="secondary keep-editing" type="button" onclick={keepEditing}
           >Keep editing</button
-        ><button class="danger-button" type="button" onclick={onClose}>Discard changes</button>
+        ><button class="danger-button" type="button" onclick={finishClose}>Discard changes</button>
       </footer>
     {:else}
       <div class="dialog-body"><slot /></div>

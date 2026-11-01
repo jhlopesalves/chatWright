@@ -3,7 +3,8 @@
   import { api, errorText } from '../lib/api';
   import type { SearchResult } from '../lib/types';
   import Icon from './Icon.svelte';
-  import type { Assistant, Conversation, Folder } from '../lib/types';
+  import type { Assistant, Conversation, ConversationAction, Folder } from '../lib/types';
+  import { historyDateGroup } from '../lib/dates';
   import Avatar from './Avatar.svelte';
   import ConversationNavItem from './ConversationNavItem.svelte';
 
@@ -22,7 +23,7 @@
   export let onNewFolder: () => void;
   export let onFolderAction: (folder: Folder) => void;
   export let onSelectConversation: (id: string, messageId?: string | null) => void;
-  export let onUsage: () => void;
+  export let onConversationAction: (action: ConversationAction, conversation: Conversation) => void;
   export let onSettings: () => void;
 
   type Section = 'assistants' | 'folders' | 'recents';
@@ -62,7 +63,8 @@
     if (searchTimer) clearTimeout(searchTimer);
   });
   let searchInput: HTMLInputElement;
-  let backButton: HTMLButtonElement;
+  let viewHeading: HTMLHeadingElement;
+  let homeHeading: HTMLHeadingElement;
   let navigationElement: HTMLElement;
   let expandedSections: Record<Section, boolean> = {
     assistants: true,
@@ -73,6 +75,7 @@
   let expandedFolders: string[] = [];
   let resultLimits: Record<string, number> = {};
   let pinnedLimit = 5;
+  let recentLimit = 5;
   let listLimit = 50;
 
   function indexConversations(items: Conversation[]) {
@@ -103,6 +106,8 @@
   }
   $: navigation = indexConversations(conversations);
   $: assistantNames = new Map(assistants.map((assistant) => [assistant.id, assistant.name]));
+  $: solePersonal =
+    assistants.length === 1 && assistants[0].name === 'Personal' ? assistants[0] : null;
   $: folderNames = new Map(folders.map((folder) => [folder.id, folder.name]));
   $: filteredConversations = conversations
     .filter((conversation) => conversation.archived === archived)
@@ -111,6 +116,21 @@
       return terms.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
     })
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  $: historyGroups = groupHistory(filteredConversations.slice(0, listLimit));
+  function groupHistory(items: Conversation[]) {
+    const groups = new Map<string, Conversation[]>();
+    for (const conversation of items) {
+      const label = historyDateGroup(conversation.updatedAt);
+      const group = groups.get(label) ?? [];
+      group.push(conversation);
+      groups.set(label, group);
+    }
+    return [...groups].map(([label, conversations]) => ({ label, conversations }));
+  }
+  function assistantIdentity(conversation: Conversation, names: Map<string, string>) {
+    const name = names.get(conversation.assistantId ?? '') ?? '';
+    return name === 'Personal' ? '' : name;
+  }
 
   onMount(() => {
     try {
@@ -161,16 +181,17 @@
   function limit(kind: 'assistants' | 'folders', id: string) {
     return resultLimits[`${kind}:${id}`] ?? 4;
   }
-  async function openAll(showArchived = false) {
+  export async function openHistory(showArchived = false) {
     query = '';
     archived = showArchived;
     listLimit = 50;
     view = 'all';
     await tick();
-    backButton?.focus();
+    viewHeading?.focus();
   }
   export async function openSearch() {
     returnView = view === 'all' ? 'all' : 'home';
+    if (returnView === 'home') archived = false;
     query = '';
     listLimit = 50;
     view = 'search';
@@ -183,7 +204,8 @@
       view = returnView;
     } else view = 'home';
     await tick();
-    backButton?.focus();
+    if (view === 'home') homeHeading?.focus();
+    else viewHeading?.focus();
   }
   let drawerFocus: HTMLElement | null = null;
   let wasDrawerOpen = false;
@@ -211,7 +233,7 @@
       if (event.key === 'Tab') {
         const elements = [
           ...navigationElement.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled)',
+            'button:not(:disabled), input:not(:disabled), select:not(:disabled)',
           ),
         ].filter((element) => getComputedStyle(element).display !== 'none');
         const first = elements[0],
@@ -234,11 +256,6 @@
       goBack();
     }
   }
-  function subtitle(conversation: Conversation) {
-    const assistant = assistantNames.get(conversation.assistantId ?? '') ?? 'Ordinary chat';
-    const date = new Date(conversation.updatedAt).toLocaleDateString();
-    return `${conversation.id.startsWith('pending:') ? 'Unsaved · ' : ''}${assistant} · ${date}`;
-  }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -254,7 +271,7 @@
 >
   <div class="nav-head">
     {#if view === 'home'}
-      <h1>Personal Chat</h1>
+      <h1 bind:this={homeHeading} tabindex="-1">Personal Chat</h1>
       <button
         class="icon-button desktop-only"
         type="button"
@@ -269,11 +286,8 @@
         aria-label="Search conversations"><Icon name="search" /></button
       >
     {:else}
-      <button
-        bind:this={backButton}
-        class="nav-back"
-        onclick={goBack}
-        aria-label="Back to navigation"><Icon name="back" /><span>Back</span></button
+      <button class="nav-back" onclick={goBack} aria-label="Back to navigation"
+        ><Icon name="back" /><span>Back</span></button
       >
       <button class="icon-button mobile-only" onclick={onClose} aria-label="Close navigation"
         ><Icon name="close" /></button
@@ -288,127 +302,165 @@
   <div class="nav-scroll">
     {#if view === 'home'}
       <button class="new-chat" onclick={onNewChat}><Icon name="plus" />New chat</button>
-      <div class="section-head">
-        <h2>
+      {#if solePersonal}
+        <div class="container-heading">
           <button
-            onclick={() => toggleSection('assistants')}
-            aria-expanded={expandedSections.assistants}>Assistants</button
+            class="container-disclosure"
+            onclick={() => onNewAssistantChat(solePersonal!.id)}
+            aria-label="New conversation with Personal"
           >
-        </h2>
-        <button
-          class="icon-button"
-          onclick={onNewAssistant}
-          title="New assistant"
-          aria-label="New assistant"><Icon name="plus" /></button
-        >
-      </div>
-      {#if expandedSections.assistants}
-        <div id="assistant-nav" class="nav-section">
-          {#each assistants as assistant (assistant.id)}
-            {@const children = navigation.byAssistant.get(assistant.id) ?? []}
-            <div class="nav-container">
-              <div class="container-heading">
-                <button
-                  class="container-disclosure"
-                  onclick={() => toggleContainer('assistants', assistant.id)}
-                  aria-expanded={expandedAssistants.includes(assistant.id)}
-                  aria-label="{expandedAssistants.includes(assistant.id)
-                    ? 'Collapse'
-                    : 'Expand'} assistant {assistant.name}"
-                >
-                  <Avatar value={assistant.avatar} fallback={assistant.name} /><span
-                    class="truncate">{assistant.name}</span
+            <Avatar value={solePersonal.avatar} fallback={solePersonal.name} /><span
+              class="truncate">Personal</span
+            >
+          </button>
+          <button
+            class="row-action"
+            onclick={() => onEditAssistant(solePersonal!)}
+            aria-label="Edit assistant Personal"
+            title="Edit assistant"><Icon name="more" /></button
+          >
+        </div>
+      {:else if assistants.length}
+        <div class="section-head">
+          <h2>
+            <button
+              onclick={() => toggleSection('assistants')}
+              aria-expanded={expandedSections.assistants}>Assistants</button
+            >
+          </h2>
+          <button
+            class="icon-button"
+            onclick={onNewAssistant}
+            title="New assistant"
+            aria-label="New assistant"><Icon name="plus" /></button
+          >
+        </div>
+        {#if expandedSections.assistants}
+          <div id="assistant-nav" class="nav-section">
+            {#each assistants as assistant (assistant.id)}
+              {@const children = navigation.byAssistant.get(assistant.id) ?? []}
+              <div class="nav-container">
+                <div class="container-heading">
+                  <button
+                    class="container-disclosure"
+                    onclick={() => toggleContainer('assistants', assistant.id)}
+                    aria-expanded={expandedAssistants.includes(assistant.id)}
+                    aria-label="{expandedAssistants.includes(assistant.id)
+                      ? 'Collapse'
+                      : 'Expand'} assistant {assistant.name}"
                   >
-                </button>
-                <button
-                  class="row-action"
-                  onclick={() => onNewAssistantChat(assistant.id)}
-                  aria-label="New conversation with {assistant.name}"
-                  title="New conversation with {assistant.name}"><Icon name="plus" /></button
-                >
-                <button
-                  class="row-action"
-                  onclick={() => onEditAssistant(assistant)}
-                  aria-label="Edit assistant {assistant.name}"
-                  title="Edit assistant"><Icon name="more" /></button
-                >
-              </div>
-              {#if expandedAssistants.includes(assistant.id)}
-                <div class="container-children">
-                  <button class="child-action" onclick={() => onNewAssistantChat(assistant.id)}
-                    ><Icon name="plus" />New conversation</button
+                    <Avatar value={assistant.avatar} fallback={assistant.name} /><span
+                      class="truncate">{assistant.name}</span
+                    >
+                  </button>
+                  <button
+                    class="row-action"
+                    onclick={() => onNewAssistantChat(assistant.id)}
+                    aria-label="New conversation with {assistant.name}"
+                    title="New conversation with {assistant.name}"><Icon name="plus" /></button
                   >
-                  {#each children.slice(0, limit('assistants', assistant.id)) as conversation (conversation.id)}
-                    <ConversationNavItem
-                      {conversation}
-                      child
-                      selected={selectedConversationId === conversation.id}
-                      onSelect={onSelectConversation}
-                    />
-                  {:else}<p class="muted nav-empty">No conversations yet.</p>{/each}
-                  {#if children.length > limit('assistants', assistant.id)}<button
-                      class="show-more"
-                      onclick={() => showMore('assistants', assistant.id)}>Show more</button
-                    >{/if}
+                  <button
+                    class="row-action"
+                    onclick={() => onEditAssistant(assistant)}
+                    aria-label="Edit assistant {assistant.name}"
+                    title="Edit assistant"><Icon name="more" /></button
+                  >
                 </div>
-              {/if}
-            </div>
-          {/each}
+                {#if expandedAssistants.includes(assistant.id)}
+                  <div class="container-children">
+                    <button class="child-action" onclick={() => onNewAssistantChat(assistant.id)}
+                      ><Icon name="plus" />New conversation</button
+                    >
+                    {#each children.slice(0, limit('assistants', assistant.id)) as conversation (conversation.id)}
+                      <ConversationNavItem
+                        {conversation}
+                        child
+                        selected={selectedConversationId === conversation.id}
+                        onSelect={onSelectConversation}
+                        onAction={onConversationAction}
+                      />
+                    {:else}<p class="muted nav-empty">No conversations yet.</p>{/each}
+                    {#if children.length > limit('assistants', assistant.id)}<button
+                        class="show-more"
+                        onclick={() => showMore('assistants', assistant.id)}>Show more</button
+                      >{/if}
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+      {#if !assistants.length || solePersonal || !folders.length}
+        <div class="nav-create-actions">
+          {#if !assistants.length || solePersonal}<button class="subtle" onclick={onNewAssistant}
+              ><Icon name="plus" size={15} />New assistant</button
+            >{/if}
+          {#if !folders.length}<button class="subtle" onclick={onNewFolder}
+              ><Icon name="folder" size={15} />New folder</button
+            >{/if}
         </div>
       {/if}
-      <div class="section-head spaced">
-        <h2>
-          <button onclick={() => toggleSection('folders')} aria-expanded={expandedSections.folders}
-            >Folders</button
+      {#if folders.length}
+        <div class="section-head spaced">
+          <h2>
+            <button
+              onclick={() => toggleSection('folders')}
+              aria-expanded={expandedSections.folders}>Folders</button
+            >
+          </h2>
+          <button
+            class="icon-button"
+            onclick={onNewFolder}
+            title="New folder"
+            aria-label="New folder"><Icon name="plus" /></button
           >
-        </h2>
-        <button class="icon-button" onclick={onNewFolder} title="New folder" aria-label="New folder"
-          ><Icon name="plus" /></button
-        >
-      </div>
-      {#if expandedSections.folders}
-        <div id="folder-nav" class="nav-section">
-          {#each folders as folder (folder.id)}
-            {@const children = navigation.byFolder.get(folder.id) ?? []}
-            <div class="nav-container">
-              <div class="container-heading">
-                <button
-                  class="container-disclosure"
-                  onclick={() => toggleContainer('folders', folder.id)}
-                  aria-expanded={expandedFolders.includes(folder.id)}
-                  aria-label="{expandedFolders.includes(folder.id)
-                    ? 'Collapse'
-                    : 'Expand'} folder {folder.name}"
-                  ><span class="folder-mark"><Icon name="folder" /></span><span class="truncate"
-                    >{folder.name}</span
-                  ></button
-                >
-                <button
-                  class="row-action"
-                  onclick={() => onFolderAction(folder)}
-                  aria-label="Rename or delete folder {folder.name}"
-                  title="Rename or delete folder"><Icon name="more" /></button
-                >
-              </div>
-              {#if expandedFolders.includes(folder.id)}
-                <div class="container-children">
-                  {#each children.slice(0, limit('folders', folder.id)) as conversation (conversation.id)}
-                    <ConversationNavItem
-                      {conversation}
-                      child
-                      selected={selectedConversationId === conversation.id}
-                      onSelect={onSelectConversation}
-                    />
-                  {:else}<p class="muted nav-empty">No conversations yet.</p>{/each}
-                  {#if children.length > limit('folders', folder.id)}<button
-                      class="show-more"
-                      onclick={() => showMore('folders', folder.id)}>Show more</button
-                    >{/if}
-                </div>
-              {/if}
-            </div>
-          {/each}
         </div>
+        {#if expandedSections.folders}
+          <div id="folder-nav" class="nav-section">
+            {#each folders as folder (folder.id)}
+              {@const children = navigation.byFolder.get(folder.id) ?? []}
+              <div class="nav-container">
+                <div class="container-heading">
+                  <button
+                    class="container-disclosure"
+                    onclick={() => toggleContainer('folders', folder.id)}
+                    aria-expanded={expandedFolders.includes(folder.id)}
+                    aria-label="{expandedFolders.includes(folder.id)
+                      ? 'Collapse'
+                      : 'Expand'} folder {folder.name}"
+                    ><span class="folder-mark"><Icon name="folder" /></span><span class="truncate"
+                      >{folder.name}</span
+                    ></button
+                  >
+                  <button
+                    class="row-action"
+                    onclick={() => onFolderAction(folder)}
+                    aria-label="Rename or delete folder {folder.name}"
+                    title="Rename or delete folder"><Icon name="more" /></button
+                  >
+                </div>
+                {#if expandedFolders.includes(folder.id)}
+                  <div class="container-children">
+                    {#each children.slice(0, limit('folders', folder.id)) as conversation (conversation.id)}
+                      <ConversationNavItem
+                        {conversation}
+                        child
+                        selected={selectedConversationId === conversation.id}
+                        onSelect={onSelectConversation}
+                        onAction={onConversationAction}
+                      />
+                    {:else}<p class="muted nav-empty">No conversations yet.</p>{/each}
+                    {#if children.length > limit('folders', folder.id)}<button
+                        class="show-more"
+                        onclick={() => showMore('folders', folder.id)}>Show more</button
+                      >{/if}
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
       {/if}
       {#if navigation.pinned.length}
         <div class="section-head spaced"><h2>Pinned</h2></div>
@@ -418,6 +470,7 @@
               {conversation}
               selected={selectedConversationId === conversation.id}
               onSelect={onSelectConversation}
+              onAction={onConversationAction}
             />
           {/each}
           {#if navigation.pinned.length > pinnedLimit}<button
@@ -435,22 +488,25 @@
       </div>
       {#if expandedSections.recents}
         <div id="recent-nav" class="nav-section">
-          {#each navigation.recents.slice(0, 5) as conversation (conversation.id)}
+          {#each navigation.recents.slice(0, recentLimit) as conversation (conversation.id)}
             <ConversationNavItem
               {conversation}
               selected={selectedConversationId === conversation.id}
               onSelect={onSelectConversation}
+              onAction={onConversationAction}
             />
           {/each}
-          {#if navigation.recents.length > 5}<button class="show-more" onclick={() => openAll()}
-              >Show more</button
+          {#if navigation.recents.length > recentLimit}<button
+              class="show-more"
+              onclick={() => (recentLimit += 5)}>Show more</button
             >{/if}
         </div>
       {/if}
-      <button class="archive-link" onclick={() => openAll(true)}>Archived conversations</button>
     {:else}
       <div class="view-heading">
-        <h2>{view === 'search' ? 'Search conversations' : 'All conversations'}</h2>
+        <h2 bind:this={viewHeading} tabindex="-1">
+          {view === 'search' ? 'Search conversations' : 'All conversations'}
+        </h2>
         {#if view === 'all'}<button
             class="icon-button"
             onclick={openSearch}
@@ -465,14 +521,13 @@
           placeholder="Search conversations"
           bind:value={query}
         />{/if}
-      <div class="archive-filter" role="group" aria-label="Conversation status">
-        <button class:active={!archived} aria-pressed={!archived} onclick={() => (archived = false)}
-          >Active</button
+      <label class="history-filter"
+        ><span class="sr-only">Conversation status</span>
+        <select bind:value={archived}
+          ><option value={false}>Active chats</option><option value={true}>Archived chats</option
+          ></select
         >
-        <button class:active={archived} aria-pressed={archived} onclick={() => (archived = true)}
-          >Archived</button
-        >
-      </div>
+      </label>
       <div class="nav-results" aria-busy={searching}>
         {#if view === 'search' && query.trim()}
           {#if searching}<p class="hint" role="status">Searching…</p>{/if}
@@ -498,8 +553,9 @@
           {#each filteredConversations.filter( (chat) => chat.id.startsWith('pending:') ) as conversation (conversation.id)}<ConversationNavItem
               {conversation}
               selected={selectedConversationId === conversation.id}
-              subtitle={subtitle(conversation)}
+              assistantName={assistantIdentity(conversation, assistantNames)}
               onSelect={onSelectConversation}
+              onAction={onConversationAction}
             />{/each}
           {#if !searching && !searchError && !searchResults.length}<p class="muted nav-empty">
               No conversations found.
@@ -509,13 +565,19 @@
               onclick={() => (listLimit += 50)}>Show more</button
             >{/if}
         {:else}
-          {#each filteredConversations.slice(0, listLimit) as conversation (conversation.id)}
-            <ConversationNavItem
-              {conversation}
-              selected={selectedConversationId === conversation.id}
-              subtitle={subtitle(conversation)}
-              onSelect={onSelectConversation}
-            />
+          {#each historyGroups as group (group.label)}
+            <section class="history-group" aria-label={group.label}>
+              <h3>{group.label}</h3>
+              {#each group.conversations as conversation (conversation.id)}
+                <ConversationNavItem
+                  {conversation}
+                  selected={selectedConversationId === conversation.id}
+                  assistantName={assistantIdentity(conversation, assistantNames)}
+                  onSelect={onSelectConversation}
+                  onAction={onConversationAction}
+                />
+              {/each}
+            </section>
           {:else}<p class="muted nav-empty">No conversations found.</p>{/each}
           {#if filteredConversations.length > listLimit}<button
               class="show-more"
@@ -526,8 +588,6 @@
     {/if}
   </div>
   <div class="nav-bottom">
-    <button onclick={onUsage}><Icon name="usage" />Usage</button><button onclick={onSettings}
-      ><Icon name="settings" />Settings</button
-    >
+    <button onclick={onSettings}><Icon name="settings" />Settings</button>
   </div>
 </aside>

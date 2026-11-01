@@ -117,7 +117,7 @@
   .nav-bottom button,
   .child-action,
   .show-more,
-  .archive-link,
+  .nav-create-actions .subtle,
   .settings-nav button,
   .conversation-menu button {
     min-height: var(--touch-target-size);
@@ -138,7 +138,7 @@
     width: 100%;
   }
   .message.user {
-    margin-left: 5%;
+    max-width: 92%;
     padding: var(--space-3);
   }
   .composer-wrap {
@@ -160,6 +160,40 @@
   }
   .composer textarea {
     max-height: min(200px, 25dvh);
+    min-height: var(--touch-target-size);
+    padding-inline: var(--space-2);
+  }
+  .composer textarea,
+  .composer:has(.composer-tools) textarea {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .composer .draft-attachments {
+    grid-row: 1;
+  }
+  .composer:has(.draft-attachments) textarea {
+    grid-row: 2;
+  }
+  .composer .attach-button,
+  .composer-tools,
+  .composer .send-button {
+    grid-row: 2;
+  }
+  .composer:has(.draft-attachments) :is(.attach-button, .composer-tools, .send-button) {
+    grid-row: 3;
+  }
+  .composer-tools {
+    height: var(--touch-target-size);
+  }
+  .composer-tools .web-control {
+    min-height: var(--touch-target-size);
+    min-width: var(--touch-target-size);
+  }
+  .composer-tools .web-control span {
+    display: none;
+  }
+  .jump-latest {
+    right: var(--space-3);
     min-height: var(--touch-target-size);
   }
   .modal-backdrop {

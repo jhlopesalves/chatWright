@@ -297,7 +297,7 @@ test('the persisted numeric tool-call budget has its default selected in the nat
   expect(screen.getByLabelText('Maximum web tool calls per response')).toHaveProperty('value', '3');
 });
 
-test('an inseparable web split does not make a reported total partial', () => {
+test('an inseparable web split does not make a reported total partial', async () => {
   render(ChatMessage, {
     message: {
       ...webMessage,
@@ -311,6 +311,8 @@ test('an inseparable web split does not make a reported total partial', () => {
       },
     },
   });
+  expect(screen.queryByText('$0.0274 reported')).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Request details' }));
   expect(screen.getByText('$0.0274 reported')).toBeTruthy();
   expect(document.body.textContent).not.toContain('(partial)');
   expect(document.body.textContent).not.toContain('Web cost unknown');
@@ -333,12 +335,13 @@ test('a known model amount with unknown separate web cost is explicitly partial'
       },
     },
   });
+  expect(screen.queryByText('~$0.0100 estimated (partial)')).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Request details' }));
   expect(screen.getByText('~$0.0100 estimated (partial)')).toBeTruthy();
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Cost details' }));
   expect(screen.getByText(/some model or web charges are unknown/)).toBeTruthy();
 });
 
-test('web estimates retain the nested OpenAI model pricing provenance in their tooltip', () => {
+test('web estimates retain the nested OpenAI model pricing provenance in Request details', async () => {
   render(ChatMessage, {
     message: {
       ...webMessage,
@@ -356,6 +359,7 @@ test('web estimates retain the nested OpenAI model pricing provenance in their t
       },
     },
   });
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Request details' }));
   expect(screen.getByText('~$0.0142 estimated').title).toContain(
     'official OpenAI pricing verified 2026-10-04',
   );

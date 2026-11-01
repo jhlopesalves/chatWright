@@ -53,6 +53,7 @@ export interface Conversation {
   branchedFromMessageId?: string | null;
   webMode?: WebMode;
 }
+export type ConversationAction = 'rename' | 'pin' | 'archive' | 'move' | 'delete';
 export interface StartChatInput {
   assistantId: string | null;
   folderId: string | null;

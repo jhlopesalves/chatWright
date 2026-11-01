@@ -64,16 +64,16 @@
   --shadow-dialog: 0 8px 24px #00000012, 0 28px 80px #0000001c;
 
   --color-app: #ffffff;
-  --color-navigation: #f4f4f5;
+  --color-navigation: #f8f8f7;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f3f3f5;
-  --color-hover: #eaeaec;
-  --color-selected: #dcdde2;
-  --color-text-primary: #232428;
-  --color-text-secondary: #5c5d66;
-  --color-text-tertiary: #6f7079;
-  --color-border-subtle: #e3e3e7;
-  --color-border-structural: #cfcfd6;
+  --color-surface-subtle: #f6f6f5;
+  --color-hover: #f0f0ee;
+  --color-selected: #e9e9e6;
+  --color-text-primary: #202124;
+  --color-text-secondary: #606268;
+  --color-text-tertiary: #6d706e;
+  --color-border-subtle: #e7e7e4;
+  --color-border-structural: #d9d9d5;
   --color-accent: #365c80;
   --color-on-accent: #ffffff;
   --color-focus: #527da7;
@@ -97,17 +97,17 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --color-app: #19191c;
-    --color-navigation: #151518;
-    --color-surface: #202023;
-    --color-surface-subtle: #27272c;
-    --color-hover: #303036;
-    --color-selected: #3c3c45;
-    --color-text-primary: #eeeef0;
-    --color-text-secondary: #b2b2bc;
-    --color-text-tertiary: #9696a2;
-    --color-border-subtle: #323238;
-    --color-border-structural: #484852;
+    --color-app: #1d1e1d;
+    --color-navigation: #181918;
+    --color-surface: #232423;
+    --color-surface-subtle: #282a28;
+    --color-hover: #2b2d2b;
+    --color-selected: #343633;
+    --color-text-primary: #eeefec;
+    --color-text-secondary: #b5b8b2;
+    --color-text-tertiary: #979c95;
+    --color-border-subtle: #323530;
+    --color-border-structural: #484c45;
     --color-accent: #a0bddb;
     --color-on-accent: #172330;
     --color-focus: #a0bddb;
@@ -121,17 +121,17 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-app: #19191c;
-  --color-navigation: #151518;
-  --color-surface: #202023;
-  --color-surface-subtle: #27272c;
-  --color-hover: #303036;
-  --color-selected: #3c3c45;
-  --color-text-primary: #eeeef0;
-  --color-text-secondary: #b2b2bc;
-  --color-text-tertiary: #9696a2;
-  --color-border-subtle: #323238;
-  --color-border-structural: #484852;
+  --color-app: #1d1e1d;
+  --color-navigation: #181918;
+  --color-surface: #232423;
+  --color-surface-subtle: #282a28;
+  --color-hover: #2b2d2b;
+  --color-selected: #343633;
+  --color-text-primary: #eeefec;
+  --color-text-secondary: #b5b8b2;
+  --color-text-tertiary: #979c95;
+  --color-border-subtle: #323530;
+  --color-border-structural: #484c45;
   --color-accent: #a0bddb;
   --color-on-accent: #172330;
   --color-focus: #a0bddb;

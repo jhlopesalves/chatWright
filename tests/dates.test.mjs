@@ -49,3 +49,37 @@ test('page adjacency produces one boundary at local midnight and none at DST ski
     assert.equal(JSON.parse(result), expected);
   }
 });
+
+test('history grouping uses local calendar ranges across DST and month boundaries', () => {
+  for (const [timezone, now, values, expected] of [
+    [
+      'America/Sao_Paulo',
+      '2026-11-01T03:30:00Z',
+      [
+        '2026-11-01T03:01:00Z',
+        '2026-11-01T02:59:00Z',
+        '2026-10-25T12:00:00Z',
+        '2026-10-02T12:00:00Z',
+        '2026-10-01T12:00:00Z',
+      ],
+      ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'],
+    ],
+    [
+      'America/New_York',
+      '2026-11-02T05:30:00Z',
+      ['2026-11-01T04:15:00Z', '2026-10-26T04:15:00Z'],
+      ['Yesterday', 'Previous 7 days'],
+    ],
+  ]) {
+    const result = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { historyDateGroup } = await import(${JSON.stringify(moduleUrl)}); process.stdout.write(JSON.stringify(${JSON.stringify(values)}.map(value => historyDateGroup(value, new Date(${JSON.stringify(now)})))));`,
+      ],
+      { env: { ...process.env, TZ: timezone }, encoding: 'utf8' },
+    );
+    assert.deepEqual(JSON.parse(result), expected);
+  }
+});

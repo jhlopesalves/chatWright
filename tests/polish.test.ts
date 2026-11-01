@@ -147,23 +147,28 @@ test.each([
     patch: { costSource: null, reportedCostUsd: null, estimatedCostUsd: null },
     label: 'Cost unknown',
   },
-])('message footer renders $label and discloses tokens on request', async ({ patch, label }) => {
-  render(ChatMessage, { message: { ...message, ...patch } });
-  expect(screen.getByText(label)).toBeTruthy();
-  expect(screen.getByText('provider/model via OpenRouter')).toBeTruthy();
-  expect(screen.queryByText(/4,354 in · 851 out/)).toBeNull();
-  expect(document.querySelector('.request-details')).toBeNull();
-  expect(screen.queryByText('Usage details')).toBeNull();
-  expect(document.querySelector('details')).toBeNull();
-  expect(document.body.textContent).not.toContain('0 cached');
-  if (label.includes('reported')) expect(document.body.textContent).not.toContain('~');
-  if (label.includes('estimated'))
-    expect(screen.getByText(label).title).toContain('official OpenAI pricing');
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Request details' }));
-  expect(screen.getByText(/4,354 in · 851 out/)).toBeTruthy();
-  expect(screen.getByText(/177 reasoning/).title).toContain('4,351 cache-write input tokens');
-  expect(screen.getByText('Cache-write input: 4,351')).toBeTruthy();
-});
+])(
+  'message hides $label, route and tokens until Request details is opened',
+  async ({ patch, label }) => {
+    render(ChatMessage, { message: { ...message, ...patch } });
+    expect(screen.queryByText(label)).toBeNull();
+    expect(screen.queryByText('provider/model via OpenRouter')).toBeNull();
+    expect(screen.queryByText(/4,354 in · 851 out/)).toBeNull();
+    expect(document.querySelector('.request-details')).toBeNull();
+    expect(screen.queryByText('Usage details')).toBeNull();
+    expect(document.querySelector('details')).toBeNull();
+    expect(document.body.textContent).not.toContain('0 cached');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Request details' }));
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.getByText('provider/model via OpenRouter')).toBeTruthy();
+    if (label.includes('reported')) expect(document.body.textContent).not.toContain('~');
+    if (label.includes('estimated'))
+      expect(screen.getByText(label).title).toContain('official OpenAI pricing');
+    expect(screen.getByText(/4,354 in · 851 out/)).toBeTruthy();
+    expect(screen.getByText(/177 reasoning/).title).toContain('4,351 cache-write input tokens');
+    expect(screen.getByText('Cache-write input: 4,351')).toBeTruthy();
+  },
+);
 
 test('zero reasoning and cache counters stay out of the footer', () => {
   render(ChatMessage, {
@@ -254,6 +259,34 @@ test('closing appearance-only settings does not ask to discard persisted prefere
   expect(loadAppearance().theme).toBe('light');
 });
 
+test('Settings exposes history and Usage and guards unsaved settings before navigation', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  const onHistory = vi.fn();
+  const onUsage = vi.fn();
+  render(SettingsEditor, {
+    settings,
+    onClose,
+    onHistory,
+    onUsage,
+    onSave: vi.fn(),
+    onRefresh: vi.fn(),
+  });
+  await user.click(screen.getByRole('button', { name: 'Instructions' }));
+  await user.type(screen.getByLabelText('Global personal instructions'), ' Keep this draft.');
+  await user.click(screen.getByRole('button', { name: 'Data & history' }));
+  await user.click(screen.getByRole('button', { name: 'Archived conversations' }));
+  expect(screen.getByText('Discard unsaved changes?')).toBeTruthy();
+  expect(onHistory).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
+  await user.click(screen.getByRole('button', { name: 'Open Usage' }));
+  await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onUsage).toHaveBeenCalledOnce();
+  expect(onHistory).not.toHaveBeenCalled();
+});
+
 test('dashboard shows cache breakdowns, estimates, unknown costs and budget progress by route', async () => {
   const user = userEvent.setup();
   render(UsagePanel, {
@@ -296,13 +329,7 @@ test('zero budget is defined without division by zero', () => {
 
 test('conversation actions support keyboard navigation, focus restoration and outside close', async () => {
   const user = userEvent.setup();
-  const actions = {
-    onRename: vi.fn(),
-    onPin: vi.fn(),
-    onArchive: vi.fn(),
-    onMove: vi.fn(),
-    onDelete: vi.fn(),
-  };
+  const onAction = vi.fn();
   const conversation: Conversation = {
     id: 'chat',
     title: 'Research',
@@ -316,12 +343,12 @@ test('conversation actions support keyboard navigation, focus restoration and ou
     createdAt: '',
     updatedAt: '',
   };
-  render(ConversationActions, { conversation, pending: false, ...actions });
+  render(ConversationActions, { conversation, pending: false, onAction });
   const trigger = screen.getByRole('button', { name: 'Conversation actions' });
   await user.click(trigger);
   expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Rename' }));
   await user.keyboard('{ArrowDown}{Enter}');
-  expect(actions.onPin).toHaveBeenCalledOnce();
+  expect(onAction).toHaveBeenCalledExactlyOnceWith('pin', conversation);
   expect(screen.queryByRole('menu')).toBeNull();
   expect(document.activeElement).toBe(trigger);
   await user.click(trigger);
@@ -333,7 +360,7 @@ test('conversation actions support keyboard navigation, focus restoration and ou
   expect(document.activeElement).toBe(trigger);
   await user.click(trigger);
   await user.keyboard('{End}{ArrowUp}{Enter}');
-  expect(actions.onMove).toHaveBeenCalledOnce();
+  expect(onAction).toHaveBeenLastCalledWith('move', conversation);
   expect(document.activeElement).toBe(trigger);
   await user.click(trigger);
   await user.click(document.body);

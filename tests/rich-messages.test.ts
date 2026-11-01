@@ -279,7 +279,7 @@ test('draft attachments survive navigation independently; selecting in New chat 
   await u.click(screen.getByRole('button', { name: 'Other', exact: true }));
   expect(screen.queryByText('source.txt')).toBeNull();
   await u.upload(fileInput(), new File(['other'], 'other.md', { type: 'text/markdown' }));
-  await u.click(screen.getByRole('button', { name: /Source/ }));
+  await u.click(screen.getByRole('button', { name: /^Source/ }));
   expect(screen.getByText('source.txt')).toBeTruthy();
   expect(screen.queryByText('other.md')).toBeNull();
   await u.click(screen.getByRole('button', { name: 'Remove source.txt' }));
@@ -530,6 +530,54 @@ test('branch actions exclude transient partial output and disable stable message
   for (const button of screen.getAllByRole('button', { name: 'Branch from here' }))
     expect(button).toHaveProperty('disabled', true);
   expect(api.branch).not.toHaveBeenCalled();
+});
+
+test('regeneration retries a copied user prefix with persisted attachments and preserves the original chat and its draft', async () => {
+  const u = user();
+  const prompt = { ...message('prompt'), attachments: [attachment] };
+  const failedAnswer = { ...message('failed answer', 'assistant'), status: 'failed' as const };
+  const answer = message('original answer', 'assistant');
+  const branch = { ...source, id: 'regenerated', title: 'Source (branch)', pinned: false };
+  const copiedPrompt = {
+    ...prompt,
+    id: 'copied-prompt',
+    conversationId: branch.id,
+    historyCopy: true,
+  };
+  storedHistory.mockImplementation(async (id) =>
+    id === source.id ? [prompt, failedAnswer, answer] : [copiedPrompt],
+  );
+  vi.mocked(api.branch).mockImplementation(async () => {
+    vi.mocked(api.conversations).mockResolvedValue([branch, source, other]);
+    return branch;
+  });
+  vi.mocked(api.send).mockResolvedValue({
+    user: null,
+    assistant: {
+      ...answer,
+      id: 'new-answer',
+      conversationId: branch.id,
+      status: 'partial',
+      content: '',
+    },
+  });
+  render(App);
+  await screen.findByRole('main');
+  await screen.findByText('original answer', { selector: '.markdown p' });
+  await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Unsent follow-up');
+  await u.click(screen.getByRole('button', { name: 'Regenerate response' }));
+  await waitFor(() => expect(api.send).toHaveBeenCalledExactlyOnceWith(branch.id, '', true, []));
+  expect(api.branch).toHaveBeenCalledExactlyOnceWith(source.id, prompt.id);
+  expect(api.startChat).not.toHaveBeenCalled();
+  expect(api.ingestAttachment).not.toHaveBeenCalled();
+  expect(screen.queryByText('original answer', { selector: '.markdown p' })).toBeNull();
+  expect(screen.getByText('notes.txt')).toBeTruthy();
+  await u.click(screen.getByRole('button', { name: 'Source', exact: true }));
+  expect(await screen.findByText('original answer', { selector: '.markdown p' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty(
+    'value',
+    'Unsent follow-up',
+  );
 });
 
 test('sent images load thumbnails and an explicit larger in-app preview', async () => {

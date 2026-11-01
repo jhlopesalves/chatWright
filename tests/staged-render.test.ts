@@ -72,14 +72,16 @@ test('cancelled enhancement jobs cannot touch a replacement stream or unmounted 
   expect(document.querySelector('.hljs-built_in')).toBeNull();
   view.unmount();
 });
-test('ordinary footers keep cost provenance and hide token/tool accounting behind explicit details', async () => {
+test('ordinary footers hide all request accounting while details retain provenance and tokens', async () => {
   render(ChatMessage, { message: webMessage });
-  expect(document.querySelector('.message-foot-route')?.textContent).toContain('reported');
+  expect(document.querySelector('.message-foot')?.textContent).not.toContain('reported');
+  expect(document.querySelector('.message-foot')?.textContent).not.toContain(webMessage.modelId);
   expect(document.querySelector('.request-details')).toBeNull();
   expect(screen.queryByText(/ in · .* out/)).toBeNull();
   expect(screen.queryByText('Request cost details')).toBeNull();
   screen.getByRole('button', { name: 'Request details' }).click();
   await screen.findByRole('region', { name: 'Request details' });
+  expect(document.querySelector('.request-details')?.textContent).toContain('reported');
   expect(document.querySelector('.request-details')?.textContent).toContain('in ·');
   screen.getByRole('button', { name: /Sources ·/ }).click();
   await waitFor(() => expect(document.querySelector('.message-sources')).toBeTruthy());

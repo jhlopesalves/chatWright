@@ -27,6 +27,8 @@ const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
 const emptyNavigation = query.get('navigation') === 'empty';
+const historyNavigation = query.get('navigation') === 'history';
+const personalNavigation = query.get('navigation') === 'personal';
 const longLabels = query.get('labels') === 'long';
 const theme = query.get('theme') as 'light' | 'dark' | 'system' | null;
 applyAppearance({ ...loadAppearance(), ...(theme ? { theme } : {}) });
@@ -121,25 +123,48 @@ if (populatedNavigation) {
   conversations[1].pinned = true;
 }
 if (emptyNavigation) conversations = [];
-const fixtureAssistants: Assistant[] = populatedNavigation
-  ? Array.from({ length: 12 }, (_, i) => ({
-      id: `assistant-${i}`,
-      name:
-        i === 0 ? 'Corpus linguistics and statistical modelling' : `Research assistant ${i + 1}`,
-      description: 'Synthetic visual fixture',
-      avatar: '',
-      instructions: '',
-      providerId: 'openrouter',
-      modelId: webModel.id,
-      generationSettings: {},
-      createdAt: '2026-10-07',
-      updatedAt: '2026-10-07',
-    }))
-  : [];
+if (historyNavigation) {
+  conversations[0].updatedAt = new Date().toISOString();
+  conversations.push(
+    ...Array.from({ length: 19 }, (_, i) => ({
+      ...webConversation,
+      id: `history-${i}`,
+      title: i >= 17 ? `Archived research ${i - 16}` : `Research conversation ${i + 1}`,
+      assistantId: i === 1 ? 'assistant-1' : null,
+      archived: i >= 17,
+      updatedAt: new Date(
+        Date.now() - (i < 4 ? i : i < 10 ? i + 2 : i + 25) * 86_400_000,
+      ).toISOString(),
+    })),
+  );
+}
+const fixtureAssistants: Assistant[] =
+  populatedNavigation || historyNavigation || personalNavigation
+    ? Array.from({ length: populatedNavigation ? 12 : historyNavigation ? 2 : 1 }, (_, i) => ({
+        id: `assistant-${i}`,
+        name: populatedNavigation
+          ? i === 0
+            ? 'Corpus linguistics and statistical modelling'
+            : `Research assistant ${i + 1}`
+          : i === 0
+            ? 'Personal'
+            : 'Corpus research',
+        description: 'Synthetic visual fixture',
+        avatar: '',
+        instructions: '',
+        providerId: 'openrouter',
+        modelId: webModel.id,
+        generationSettings: {},
+        createdAt: '2026-10-07',
+        updatedAt: '2026-10-07',
+      }))
+    : [];
 const technical =
   String.raw`## Regression and uncertainty
 
 The least-squares estimate is \(\hat\beta=(X^TX)^{-1}X^Ty\). The uncertainty depends on the design matrix and the error assumptions.
+
+> The model assumptions determine which interpretation of uncertainty is justified.
 
 \[\operatorname{Var}(\hat\beta)=\sigma^2(X^TX)^{-1}\]
 
@@ -224,6 +249,19 @@ const histories = new Map<string, Message[]>([
     fixture.slice(0, 6).map((m) => ({ ...m, conversationId: 'branch', historyCopy: true })),
   ],
 ]);
+for (const conversation of conversations) {
+  if (!histories.has(conversation.id))
+    histories.set(conversation.id, [
+      {
+        ...webMessage,
+        id: `${conversation.id}-prompt`,
+        conversationId: conversation.id,
+        role: 'user',
+        content: 'A saved research prompt with searchable assumptions.',
+        web: null,
+      },
+    ]);
+}
 function emit(event: StreamEvent) {
   for (const callback of callbacks.values()) callback({ payload: event });
 }
@@ -254,7 +292,7 @@ const updates = {
   }),
   assistants: async () => fixtureAssistants,
   folders: async () =>
-    emptyNavigation
+    emptyNavigation || personalNavigation
       ? []
       : populatedNavigation
         ? Array.from({ length: 18 }, (_, i) => ({
@@ -309,6 +347,10 @@ const updates = {
   updateConversation: async (id: string, patch: Partial<Conversation>) => {
     conversations = conversations.map((c) => (c.id === id ? { ...c, ...patch } : c));
     return conversations.find((c) => c.id === id)!;
+  },
+  deleteConversation: async (id: string) => {
+    conversations = conversations.filter((conversation) => conversation.id !== id);
+    histories.delete(id);
   },
   ingestAttachment: async (file: File) => ({
     ...attachments[1],
@@ -401,19 +443,24 @@ const updates = {
     }
   },
   search: async (text: string, archived = false) =>
-    [...histories].flatMap(([id, messages]) =>
-      messages
-        .filter((m) => m.content.toLowerCase().includes(text.toLowerCase()))
-        .slice(0, 10)
-        .map((m) => ({
-          conversationId: id,
-          messageId: m.id,
-          title: conversations.find((c) => c.id === id)!.title,
-          snippet: m.content.slice(0, 160),
-          category: 'message' as const,
-          createdAt: m.createdAt,
-        })),
-    ),
+    [...histories]
+      .filter(
+        ([id]) =>
+          conversations.find((conversation) => conversation.id === id)?.archived === archived,
+      )
+      .flatMap(([id, messages]) =>
+        messages
+          .filter((m) => m.content.toLowerCase().includes(text.toLowerCase()))
+          .slice(0, 10)
+          .map((m) => ({
+            conversationId: id,
+            messageId: m.id,
+            title: conversations.find((c) => c.id === id)!.title,
+            snippet: m.content.slice(0, 160),
+            category: 'message' as const,
+            createdAt: m.createdAt,
+          })),
+      ),
 } satisfies Partial<typeof api>;
 Object.assign(api, updates);
 const root = document.getElementById('app')!;

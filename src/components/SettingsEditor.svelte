@@ -23,7 +23,10 @@
   ) => Promise<void>;
   export let onClose: () => void;
   export let onRefresh: (providerId: ProviderId) => Promise<void>;
-  type Section = 'appearance' | 'providers' | 'web' | 'instructions' | 'budget';
+  export let onHistory: (archived: boolean) => void = () => {};
+  export let onUsage: () => void = () => {};
+  let dialog: Dialog;
+  type Section = 'appearance' | 'providers' | 'web' | 'instructions' | 'history' | 'budget';
   let section: Section =
     settings.hasOpenrouterKey || settings.hasOpenaiKey ? 'appearance' : 'providers';
   const sections: { id: Section; label: string }[] = [
@@ -31,6 +34,7 @@
     { id: 'providers', label: 'Providers' },
     { id: 'web', label: 'Web' },
     { id: 'instructions', label: 'Instructions' },
+    { id: 'history', label: 'Data & history' },
     { id: 'budget', label: 'Usage & budget' },
   ];
   let instructions = settings.personalInstructions;
@@ -108,7 +112,7 @@
   }
 </script>
 
-<Dialog title="Settings" {dirty} wide initialFocus="dialog" {onClose}>
+<Dialog bind:this={dialog} title="Settings" {dirty} wide initialFocus="dialog" {onClose}>
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="Settings sections">
       {#each sections as item}<button
@@ -288,6 +292,24 @@
               placeholder="Instructions that apply to every conversation…"></textarea></label
           >
         </div>
+      {:else if section === 'history'}
+        <div class="settings-intro">
+          <h3>Data & history</h3>
+          <p class="hint">Find and manage saved conversations, including archived chats.</p>
+        </div>
+        <div class="settings-history-actions">
+          <button
+            class="secondary"
+            type="button"
+            onclick={() => dialog.requestClose(() => onHistory(false))}>All conversations</button
+          >
+          <button
+            class="secondary"
+            type="button"
+            onclick={() => dialog.requestClose(() => onHistory(true))}
+            >Archived conversations</button
+          >
+        </div>
       {:else}
         <h3>Usage & budget</h3>
         <div class="settings-field">
@@ -312,6 +334,11 @@
           Today and This month use this device's local calendar. Open Usage to inspect costs, tokens
           and model breakdowns.
         </p>
+        <div>
+          <button class="secondary" type="button" onclick={() => dialog.requestClose(onUsage)}
+            >Open Usage</button
+          >
+        </div>
       {/if}
     </section>
   </div>

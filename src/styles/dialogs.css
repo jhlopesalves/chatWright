@@ -146,6 +146,28 @@
   position: relative;
   flex: none;
 }
+.row-actions {
+  margin-right: var(--space-1);
+}
+.row-actions .actions-trigger {
+  width: 30px;
+  min-width: 30px;
+  height: 32px;
+  min-height: 32px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row-actions .actions-trigger {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms;
+  }
+  .conversation-nav-row:hover .actions-trigger,
+  .conversation-nav-row:focus-within .actions-trigger,
+  .row-actions.open .actions-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .conversation-menu {
   position: absolute;
   right: 0;
@@ -157,6 +179,11 @@
   padding: var(--space-1);
   box-shadow: var(--shadow-popover);
   z-index: 12;
+}
+.row-menu {
+  max-height: calc(100dvh - var(--space-4));
+  overflow-y: auto;
+  z-index: 15;
 }
 .conversation-menu button {
   display: block;
@@ -180,6 +207,12 @@
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
   gap: var(--space-8);
+}
+.settings-history-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
 }
 .settings-nav {
   display: flex;

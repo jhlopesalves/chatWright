@@ -82,10 +82,10 @@
   border-radius: var(--radius-control);
 }
 .markdown blockquote {
-  border-left: 3px solid var(--color-border-subtle);
-  padding-left: 14px;
-  color: var(--color-text-secondary);
-  margin-left: 0;
+  border-left: 2px solid var(--color-border-structural);
+  padding-left: var(--space-4);
+  color: var(--color-text-primary);
+  margin: 1em 0;
 }
 .markdown table {
   border-collapse: collapse;

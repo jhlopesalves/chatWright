@@ -351,9 +351,11 @@ test.each(['resolve', 'reject'] as const)(
       expect(document.querySelector('.chat-heading')?.textContent).toContain(
         'Saved authoritative title',
       );
-      expect(
-        document.querySelector('.message.assistant .message-foot-route')?.textContent,
-      ).toContain('reported');
+      expect(document.querySelector('.message.assistant .message-foot')?.textContent).not.toContain(
+        'reported',
+      );
+      await u.click(screen.getByRole('button', { name: 'Request details' }));
+      expect(document.querySelector('.request-details')?.textContent).toContain('reported');
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty(
         'value',
         'Next draft',

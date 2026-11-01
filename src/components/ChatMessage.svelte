@@ -16,6 +16,8 @@
   export let canBranch = false;
   export let branchDisabled = false;
   export let onBranch: () => void = () => {};
+  export let canRegenerate = false;
+  export let onRegenerate: () => void = () => {};
   $: modelName =
     models.find((model) => model.providerId === message.providerId && model.id === message.modelId)
       ?.name ?? message.modelId;
@@ -48,14 +50,6 @@
   $: sources = displaySources(message.web?.sources ?? []).sources;
   $: partialCost =
     message.web?.cost.unknown && !message.web.cost.includedInReportedTotal ? ' (partial)' : '';
-  $: explainCost =
-    !message.historyCopy &&
-    message.role === 'assistant' &&
-    (message.costSource === 'mixed-accounted' ||
-      !!partialCost ||
-      (message.status === 'complete' && !message.costSource) ||
-      (!message.web?.cost.includedInReportedTotal &&
-        (message.web?.cost.reportedCostUsd ?? message.web?.cost.estimatedCostUsd ?? 0) > 0));
   async function copy() {
     try {
       await navigator.clipboard.writeText(message.content);
@@ -132,54 +126,38 @@
   {/if}
   {#if message.web?.warning}<p class="hint citation-warning">{message.web.warning}</p>{/if}
   <div class="message-foot">
-    <div class="message-actions" aria-label="Message actions">
-      <button class="subtle" type="button" onclick={copy} disabled={!message.content}
-        ><Icon name="copy" />Copy</button
+    <div class="message-actions" role="group" aria-label="Message actions">
+      <button
+        class="icon-button"
+        type="button"
+        onclick={copy}
+        disabled={!message.content}
+        aria-label="Copy"
+        title="Copy message"><Icon name="copy" size={16} /></button
       >
-      {#if canBranch}<button
-          class="subtle"
+      {#if canRegenerate}<button
+          class="icon-button"
           type="button"
           disabled={branchDisabled}
-          onclick={onBranch}><Icon name="branch" />Branch from here</button
+          onclick={onRegenerate}
+          aria-label="Regenerate response"
+          title="Regenerate response in a new chat"><Icon name="retry" size={16} /></button
+        >{/if}
+      {#if canBranch}<button
+          class="icon-button"
+          type="button"
+          disabled={branchDisabled}
+          onclick={onBranch}
+          aria-label="Branch from here"
+          title="Branch from here"><Icon name="branch" size={16} /></button
         >{/if}
       {#if message.role === 'assistant'}<button
-          class="subtle"
+          class="icon-button"
           type="button"
           aria-expanded={detailsOpen}
-          onclick={() => (detailsOpen = !detailsOpen)}>Request details</button
-        >{/if}
-    </div>
-    <div class="message-foot-route">
-      <time datetime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}
-        >{new Date(message.createdAt).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        })}</time
-      >
-      {#if message.modelId}<span title={message.modelId}>
-          {modelName} via {providerName(message.providerId ?? 'openrouter')}
-        </span>{/if}
-      {#if !message.historyCopy && message.role === 'assistant'}
-        {#if message.costSource === 'provider-reported' && message.reportedCostUsd !== null}
-          <span>{formatUsd(message.reportedCostUsd)} reported{partialCost}</span>
-        {:else if message.costSource === 'local-estimate' && message.estimatedCostUsd !== null}
-          <span title={estimateTitle}
-            >~{formatUsd(message.estimatedCostUsd)} estimated{partialCost}</span
-          >
-        {:else if message.costSource === 'mixed-accounted' && message.costUsd !== null}
-          <span
-            title={`${formatUsd(message.reportedCostUsd ?? 0)} reported · ~${formatUsd(message.estimatedCostUsd ?? 0)} estimated`}
-            >{formatUsd(message.costUsd)} accounted{partialCost}</span
-          >
-        {:else if message.status === 'complete'}<span>Cost unknown</span>{/if}
-        {#if message.status !== 'complete'}<span>{message.status}</span>{/if}
-      {/if}
-      {#if message.web?.used}<span>· Web</span>{/if}
-      {#if explainCost}<button
-          class="subtle"
-          type="button"
-          aria-expanded={detailsOpen}
-          onclick={() => (detailsOpen = !detailsOpen)}>Cost details</button
+          aria-label="Request details"
+          title="Request details"
+          onclick={() => (detailsOpen = !detailsOpen)}><Icon name="info" size={16} /></button
         >{/if}
     </div>
     {#if message.role === 'assistant' && detailsOpen}<div
@@ -187,6 +165,29 @@
         role="region"
         aria-label="Request details"
       >
+        <p>
+          <time datetime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}
+            >{new Date(message.createdAt).toLocaleString()}</time
+          >
+        </p>
+        {#if message.modelId}<p title={message.modelId}>
+            {modelName} via {providerName(message.providerId ?? 'openrouter')}
+          </p>{/if}
+        {#if !message.historyCopy}<p>
+            {#if message.costSource === 'provider-reported' && message.reportedCostUsd !== null}
+              <span>{formatUsd(message.reportedCostUsd)} reported{partialCost}</span>
+            {:else if message.costSource === 'local-estimate' && message.estimatedCostUsd !== null}
+              <span title={estimateTitle}
+                >~{formatUsd(message.estimatedCostUsd)} estimated{partialCost}</span
+              >
+            {:else if message.costSource === 'mixed-accounted' && message.costUsd !== null}
+              <span
+                title={`${formatUsd(message.reportedCostUsd ?? 0)} reported · ~${formatUsd(message.estimatedCostUsd ?? 0)} estimated`}
+                >{formatUsd(message.costUsd)} accounted{partialCost}</span
+              >
+            {:else if message.status === 'complete'}<span>Cost unknown</span>{/if}
+            {#if message.status !== 'complete'}<span>{message.status}</span>{/if}
+          </p>{/if}
         <p>
           {providerName(message.providerId ?? 'openrouter')} · {message.modelId ?? 'Model unknown'}
         </p>
@@ -206,6 +207,9 @@
             </p>{/if}
           {#if message.cacheWriteInputTokens}<p>
               Cache-write input: {message.cacheWriteInputTokens.toLocaleString()}
+            </p>{/if}
+          {#if message.totalTokens !== null}<p>
+              Total tokens: {message.totalTokens.toLocaleString()}
             </p>{/if}
           {#if message.serviceTier}<p>Service tier: {message.serviceTier}</p>{/if}
           {#if message.requestId}<p>Request: {message.requestId}</p>{/if}

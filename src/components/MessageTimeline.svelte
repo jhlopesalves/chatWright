@@ -28,6 +28,7 @@
   export let onLatest: () => Promise<void> = async () => {};
   export let onBranch: (message: Message) => void;
   export let onRetry: () => void;
+  export let onRegenerate: (prompt: Message) => void = () => {};
   let scroll: HTMLDivElement;
   let pinned = true;
   let away = false;
@@ -40,6 +41,16 @@
   let historyRevision = 0;
   let highlightedId: string | null = null;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  // Retried turns can contain several assistant attempts for one saved prompt.
+  function precedingPrompts(items: Message[]) {
+    let prompt: Message | undefined;
+    return items.map((message) => {
+      const previous = prompt;
+      if (message.role === 'user') prompt = message;
+      return previous;
+    });
+  }
+  $: prompts = precedingPrompts(messages);
   function clearHighlight() {
     highlightedId = null;
     if (highlightTimer) clearTimeout(highlightTimer);
@@ -249,6 +260,14 @@
           onBranch={() => onBranch(message)}
           branchDisabled={sending || branching}
           canBranch={!pending && message.status === 'complete'}
+          canRegenerate={!pending &&
+            message.role === 'assistant' &&
+            message.status === 'complete' &&
+            prompts[index]?.status === 'complete'}
+          onRegenerate={() => {
+            const prompt = prompts[index];
+            if (prompt) onRegenerate(prompt);
+          }}
           highlighted={highlightedId === message.id}
         />
       {/each}
@@ -264,7 +283,10 @@
       </div>
     </div>
   </div>
-  {#if away || hasMoreAfter}<button class="jump-latest secondary" type="button" onclick={jump}
-      ><Icon name="down" />Jump to latest</button
+  {#if away || hasMoreAfter}<button
+      class="jump-latest secondary"
+      type="button"
+      onclick={jump}
+      aria-label="Jump to latest"><Icon name="down" size={14} />Latest</button
     >{/if}
 </div>

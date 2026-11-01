@@ -136,6 +136,7 @@
       }}
       {onError}
     />
+    {#if $$slots.tools}<div class="composer-tools"><slot name="tools" /></div>{/if}
     <textarea
       bind:this={textarea}
       bind:value
