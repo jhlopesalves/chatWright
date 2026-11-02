@@ -70,7 +70,7 @@
   class="icon-button attach-button"
   type="button"
   aria-label="Attach files"
-  title="Attach files"
+  title="Attach files · paste images with Ctrl/Cmd+V"
   {disabled}
   onclick={() => picker.click()}><Icon name="paperclip" /></button
 >

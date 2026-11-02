@@ -293,6 +293,29 @@ pub fn branch_conversation(
     conversation_id: &str,
     message_id: &str,
 ) -> AppResult<Conversation> {
+    branch_prefix(db, conversation_id, message_id, None)
+}
+
+/// Fork before a completed user turn, inserting its edited text and sharing the
+/// original attachment entities atomically. No historical row is ever updated.
+pub fn branch_with_edited_user_message(
+    db: &Db,
+    conversation_id: &str,
+    message_id: &str,
+    content: &str,
+) -> AppResult<Conversation> {
+    if content.trim().is_empty() {
+        return Err("Edited message is empty".into());
+    }
+    branch_prefix(db, conversation_id, message_id, Some(content))
+}
+
+fn branch_prefix(
+    db: &Db,
+    conversation_id: &str,
+    message_id: &str,
+    edited_content: Option<&str>,
+) -> AppResult<Conversation> {
     let mut connection = db.lock().map_err(|_| "Database lock failed")?;
     let tx = connection.transaction().map_err(|e| e.to_string())?;
     let source = tx
@@ -311,9 +334,22 @@ pub fn branch_conversation(
     if history[end].status != "complete" {
         return Err("Only stable completed messages can be branch points".into());
     }
+    if let Some(content) = edited_content {
+        if history[end].role != "user" {
+            return Err("Only user messages can be edited".into());
+        }
+        if history[end].content == content {
+            return Err("Edited message is unchanged".into());
+        }
+    }
     let id = new_id();
     tx.execute("INSERT INTO conversations(id,assistant_id,title,folder_id,provider_id,model_id,generation_settings,created_at,updated_at,branched_from_conversation_id,branched_from_message_id,web_mode) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8,?9,?10,?11)", params![id,source.assistant_id,format!("{} (branch)",source.title),source.folder_id,source.provider_id,source.model_id,source.generation_settings.to_string(),now(),conversation_id,message_id,source.web_mode]).map_err(|e| e.to_string())?;
-    for message in &history[..=end] {
+    let prefix_len = if edited_content.is_some() {
+        end
+    } else {
+        end + 1
+    };
+    for message in &history[..prefix_len] {
         let copied_id = new_id();
         tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,provider_state,error,history_copy) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)", params![copied_id,id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id,message.provider_state,message.error]).map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO message_attachments(message_id,attachment_id,position) SELECT ?1,attachment_id,position FROM message_attachments WHERE message_id=?2", params![copied_id,message.id]).map_err(|e| e.to_string())?;
@@ -323,6 +359,23 @@ pub fn branch_conversation(
             web.cost = crate::web::WebCost::default();
             save_message_web(&tx, &copied_id, &web).map_err(|e| e.to_string())?;
         }
+    }
+    if let Some(content) = edited_content {
+        let edited_id = new_id();
+        // Imported/future-dated history must still sort before the new turn.
+        let time = now().max(history[end].created_at.clone());
+        tx.execute(
+            "INSERT INTO messages(id,conversation_id,role,content,status,created_at)
+             VALUES (?1,?2,'user',?3,'complete',?4)",
+            params![edited_id, id, content, time],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO message_attachments(message_id,attachment_id,position)
+             SELECT ?1,attachment_id,position FROM message_attachments WHERE message_id=?2",
+            params![edited_id, message_id],
+        )
+        .map_err(|e| e.to_string())?;
     }
     let branch = tx
         .query_row(

@@ -1,13 +1,13 @@
 import { historyPage } from './history-fixture';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import App from '../src/App.svelte';
 import AttachmentPicker from '../src/components/AttachmentPicker.svelte';
 import ChatMessage from '../src/components/ChatMessage.svelte';
 import ModelPicker from '../src/components/ModelPicker.svelte';
 import { api } from '../src/lib/api';
-import { selectAttachments, attachmentLimits } from '../src/lib/attachments';
+import { selectAttachments, attachmentLimits, clipboardImages } from '../src/lib/attachments';
 import type { Attachment, Conversation, Message, Model, UsageSummary } from '../src/lib/types';
 
 const storedHistory = vi.fn<(id: string) => Promise<Message[]>>();
@@ -593,4 +593,277 @@ test('sent images load thumbnails and an explicit larger in-app preview', async 
   await user().click(screen.getByRole('button', { name: 'Preview photo.png' }));
   expect(await screen.findByRole('dialog', { name: 'photo.png' })).toBeTruthy();
   expect(api.attachmentImage).toHaveBeenCalledWith(image.id, false);
+});
+
+function pasteData(files: File[], path: 'items' | 'files' | 'both' = 'items') {
+  return {
+    items:
+      path === 'files'
+        ? []
+        : files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+    files: path === 'items' ? [] : files,
+    getData: () => '',
+  };
+}
+async function pasteImages(files: File[], path: 'items' | 'files' | 'both' = 'items') {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: pasteData(files, path) });
+  await fireEvent(screen.getByRole('textbox', { name: 'Message', exact: true }), event);
+  return event;
+}
+
+test('text-only clipboard paste preserves native text editing', async () => {
+  const u = user();
+  render(App);
+  const input = await screen.findByRole('textbox', { name: 'Message', exact: true });
+  await u.click(input);
+  await u.paste('ordinary text\nsecond line');
+  expect(input).toHaveProperty('value', 'ordinary text\nsecond line');
+  expect(screen.queryByLabelText('Draft attachments')).toBeNull();
+});
+test.each([
+  ['image/png', 'png', 'items'],
+  ['image/jpeg', 'jpg', 'items'],
+  ['image/webp', 'webp', 'files'],
+  ['image/png', 'png', 'both'],
+] as const)(
+  'paste %s via %s/%s uses one existing preview, retains text and removes normally',
+  async (mime, ext, path) => {
+    const u = user();
+    render(App);
+    const input = await screen.findByRole('textbox', { name: 'Message', exact: true });
+    await u.type(input, 'Keep this draft');
+    const event = await pasteImages([new File(['image'], `image.${ext}`, { type: mime })], path);
+    expect(event.defaultPrevented).toBe(true);
+    const preview = screen.getByLabelText('Draft attachments');
+    expect(preview.querySelectorAll('img')).toHaveLength(1);
+    const name = preview.querySelector('strong')!.textContent!;
+    expect(name).toMatch(new RegExp(`^Screenshot-[^:]+-1\\.${ext}$`));
+    expect(input).toHaveProperty('value', 'Keep this draft');
+    await u.click(screen.getByRole('button', { name: `Remove ${name}` }));
+    expect(screen.queryByLabelText('Draft attachments')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-image');
+  },
+);
+test('multiple images in one paste have unique names and one draft entry per image', async () => {
+  render(App);
+  await screen.findByRole('main');
+  await pasteImages(
+    Array.from({ length: 3 }, () => new File(['png'], 'image.png', { type: 'image/png' })),
+    'both',
+  );
+  const names = [...screen.getByLabelText('Draft attachments').querySelectorAll('strong')].map(
+    (el) => el.textContent,
+  );
+  expect(names).toHaveLength(3);
+  expect(new Set(names).size).toBe(3);
+});
+test('paste selection still rejects attachment count and size limits without losing the typed draft', async () => {
+  render(App);
+  const input = await screen.findByRole('textbox', { name: 'Message', exact: true });
+  await user().type(input, 'Kept');
+  await pasteImages(
+    Array.from({ length: 9 }, () => new File(['x'], 'image.png', { type: 'image/png' })),
+  );
+  expect(screen.getByRole('alert').textContent).toContain('maximum 8');
+  await pasteImages([
+    new File([new Uint8Array(attachmentLimits.maxFileBytes + 1)], 'image.png', {
+      type: 'image/png',
+    }),
+  ]);
+  expect(screen.getByRole('alert').textContent).toContain('10 MiB');
+  expect(screen.queryByLabelText('Draft attachments')).toBeNull();
+  expect(input).toHaveProperty('value', 'Kept');
+});
+test('pasted image uses normal ingestion/send, reloads persisted, and never repeats ingestion', async () => {
+  const u = user();
+  const image = {
+    ...attachment,
+    originalName: 'saved.png',
+    mimeType: 'image/png',
+    kind: 'image' as const,
+  };
+  const saved = { ...message('saved', 'user', 'Describe'), attachments: [image] };
+  vi.mocked(api.ingestAttachment).mockResolvedValue(image);
+  vi.mocked(api.send).mockImplementation(async () => {
+    storedHistory.mockResolvedValue([saved]);
+    return { user: saved, assistant: { ...message('answer', 'assistant'), status: 'partial' } };
+  });
+  render(App);
+  const input = await screen.findByRole('textbox', { name: 'Message', exact: true });
+  await u.type(input, 'Describe');
+  await pasteImages([new File(['png'], 'image.png', { type: 'image/png' })]);
+  await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await waitFor(() =>
+    expect(api.send).toHaveBeenCalledWith(source.id, 'Describe', false, [image.id]),
+  );
+  expect(vi.mocked(api.ingestAttachment).mock.calls[0][0]).toHaveProperty('type', 'image/png');
+  expect(screen.queryByLabelText('Draft attachments')).toBeNull();
+  expect(screen.getByLabelText('Message attachments').textContent).toContain('saved.png');
+  await u.click(screen.getByRole('button', { name: 'Other', exact: true }));
+  await u.click(screen.getByRole('button', { name: 'Source', exact: true }));
+  expect(await screen.findByRole('img', { name: 'saved.png' })).toBeTruthy();
+  expect(api.ingestAttachment).toHaveBeenCalledOnce();
+});
+test('pasting into an incompatible model still attaches and exposes the shared compatibility error before send', async () => {
+  vi.mocked(api.conversations).mockResolvedValue([{ ...source, modelId: textOnly.id }]);
+  render(App);
+  await screen.findByRole('main');
+  await pasteImages([new File(['png'], 'image.png', { type: 'image/png' })]);
+  expect(screen.getByLabelText('Draft attachments')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(screen.getByRole('alert').textContent).toContain('unsupported');
+  expect(api.ingestAttachment).not.toHaveBeenCalled();
+});
+
+test('historical editor is user-only, exact, single, multiline, validates changes and returns focus on Escape', async () => {
+  const u = user();
+  const exact = '  Original\nsecond line  ';
+  storedHistory.mockResolvedValue([
+    message('first', 'user', exact),
+    message('answer', 'assistant'),
+    message('second'),
+  ]);
+  render(App);
+  const buttons = await screen.findAllByRole('button', { name: 'Edit message', exact: true });
+  expect(buttons).toHaveLength(2);
+  expect(document.querySelector('.assistant [aria-label="Edit message"]')).toBeNull();
+  await u.click(buttons[0]);
+  const editor = screen.getByRole('textbox', { name: 'Edit user message' });
+  expect(editor).toBe(document.activeElement);
+  expect(editor).toHaveProperty('value', exact);
+  expect(screen.getByRole('button', { name: 'Send edited prompt' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  await u.clear(editor);
+  await u.type(editor, '   ');
+  expect(screen.getByRole('button', { name: 'Send edited prompt' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  await u.clear(editor);
+  await u.type(editor, 'Changed{Enter}line');
+  expect(editor).toHaveProperty('value', 'Changed\nline');
+  expect(api.branch).not.toHaveBeenCalled();
+  await u.keyboard('{Escape}');
+  expect(screen.queryByRole('textbox', { name: 'Edit user message' })).toBeNull();
+  expect(document.activeElement).toHaveProperty('title', 'Edit message');
+  await u.click(screen.getAllByRole('button', { name: 'Edit message' })[0]);
+  await u.click(screen.getByRole('button', { name: 'Edit message' }));
+  expect(screen.getAllByRole('textbox', { name: 'Edit user message' })).toHaveLength(1);
+  expect(screen.getByRole('textbox', { name: 'Edit user message' })).toHaveProperty(
+    'value',
+    'second',
+  );
+});
+test('Ctrl+Enter edits through the native branch contract then retries the persisted turn; original history and draft remain', async () => {
+  const u = user();
+  const history = [
+    message('first'),
+    message('first-answer', 'assistant'),
+    { ...message('edit-me'), attachments: [attachment] },
+    message('old-answer', 'assistant'),
+  ];
+  const branch = {
+    ...source,
+    id: 'edited',
+    title: 'Source (branch)',
+    branchedFromConversationId: source.id,
+    branchedFromMessageId: 'edit-me',
+  };
+  const edited = {
+    ...history[2],
+    id: 'edited-user',
+    content: '  New prompt\nexact  ',
+    conversationId: branch.id,
+  };
+  const branchHistory = [
+    ...history
+      .slice(0, 2)
+      .map((m) => ({ ...m, id: `copy-${m.id}`, conversationId: branch.id, historyCopy: true })),
+    edited,
+  ];
+  storedHistory.mockImplementation(async (id) => (id === branch.id ? branchHistory : history));
+  vi.mocked(api.branch).mockImplementation(async () => {
+    vi.mocked(api.conversations).mockResolvedValue([branch, source, other]);
+    return branch;
+  });
+  vi.mocked(api.send).mockRejectedValue(new Error('Provider unavailable'));
+  render(App);
+  await screen.findByRole('main');
+  await u.type(screen.getByRole('textbox', { name: 'Message', exact: true }), 'Unsent draft');
+  const bubble = screen.getByText('edit-me', { selector: '.markdown p' }).closest('article')!;
+  await u.click(within(bubble).getByRole('button', { name: 'Edit message' }));
+  const editor = screen.getByRole('textbox', { name: 'Edit user message' });
+  await fireEvent.input(editor, { target: { value: edited.content } });
+  await u.keyboard('{Control>}{Enter}{/Control}');
+  await waitFor(() => expect(api.send).toHaveBeenCalledWith(branch.id, '', true, []));
+  expect(api.branch).toHaveBeenCalledExactlyOnceWith(source.id, 'edit-me', edited.content);
+  expect(api.ingestAttachment).not.toHaveBeenCalled();
+  expect(screen.queryByText('old-answer', { selector: '.markdown p' })).toBeNull();
+  expect(screen.getByText('notes.txt')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Retry response' })).toBeTruthy();
+  expect(document.querySelector('.branch-provenance')?.textContent).toContain('Source');
+  expect(screen.getByRole('textbox', { name: 'Message', exact: true })).toBe(
+    document.activeElement,
+  );
+  vi.mocked(api.send).mockResolvedValue({
+    user: null,
+    assistant: {
+      ...message('new-answer', 'assistant'),
+      conversationId: branch.id,
+      status: 'partial',
+    },
+  });
+  await u.click(screen.getByRole('button', { name: 'Retry response' }));
+  await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+  await u.click(screen.getByRole('button', { name: 'Source', exact: true }));
+  expect(await screen.findByText('old-answer', { selector: '.markdown p' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'Message', exact: true })).toHaveProperty(
+    'value',
+    'Unsent draft',
+  );
+  expect(history[2].content).toBe('edit-me');
+});
+test('branch creation failure retains inline edited text and stays on original conversation', async () => {
+  const u = user();
+  storedHistory.mockResolvedValue([message('prompt'), message('answer', 'assistant')]);
+  vi.mocked(api.branch).mockRejectedValue(new Error('Cannot save branch'));
+  render(App);
+  await u.click(await screen.findByRole('button', { name: 'Edit message' }));
+  const editor = screen.getByRole('textbox', { name: 'Edit user message' });
+  await u.clear(editor);
+  await u.type(editor, 'Keep unsent edit');
+  await u.click(screen.getByRole('button', { name: 'Send edited prompt' }));
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Cannot save branch');
+  expect(editor).toHaveProperty('value', 'Keep unsent edit');
+  expect(
+    screen.getByRole('button', { name: 'Source', exact: true }).getAttribute('aria-current'),
+  ).toBe('page');
+  expect(api.send).not.toHaveBeenCalled();
+});
+
+test('clipboard falls back when image items are unreadable and preserves named files and event MIME', () => {
+  const image = new File(['png'], 'diagram.png', { type: 'image/png' });
+  const clipboard = {
+    files: [image],
+    items: [{ kind: 'file', type: 'image/png', getAsFile: () => null }],
+  } as unknown as DataTransfer;
+  expect(clipboardImages(clipboard)).toEqual([image]);
+  expect(clipboardImages(null)).toEqual([]);
+});
+
+test('an unnamed clipboard blob uses its item MIME and a valid unique generated extension', () => {
+  const clipboard = {
+    files: [],
+    items: [{ kind: 'file', type: 'image/jpeg', getAsFile: () => new File(['jpeg'], '') }],
+  } as unknown as DataTransfer;
+  const [file] = clipboardImages(clipboard, new Date('2026-11-01T10:00:00Z'));
+  expect(file.name).toBe('Screenshot-2026-11-01T10-00-00-000Z-1.jpg');
+  expect(file.type).toBe('image/jpeg');
+  expect(selectAttachments([], [file])).toHaveLength(1);
 });

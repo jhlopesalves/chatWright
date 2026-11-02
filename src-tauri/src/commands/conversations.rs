@@ -43,6 +43,7 @@ pub(crate) fn branch_conversation(
     state: State<'_, AppState>,
     conversation_id: String,
     message_id: String,
+    edited_content: Option<String>,
 ) -> AppResult<Conversation> {
     // Same generation guard and lock order as send/deletion: the source snapshot
     // cannot interleave with a newly registered generation or destructive delete.
@@ -51,7 +52,12 @@ pub(crate) fn branch_conversation(
         .lock()
         .map_err(|_| "Generation state failed")?;
     generations.can_branch(&conversation_id)?;
-    db::branch_conversation(&state.db, &conversation_id, &message_id)
+    match edited_content {
+        Some(content) => {
+            db::branch_with_edited_user_message(&state.db, &conversation_id, &message_id, &content)
+        }
+        None => db::branch_conversation(&state.db, &conversation_id, &message_id),
+    }
 }
 
 #[tauri::command]

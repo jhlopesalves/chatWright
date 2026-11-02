@@ -104,6 +104,53 @@ costs, local estimates and unknown amounts; it is not a billing statement.
 For smoke tests, use an isolated `XDG_DATA_HOME` and credential-free fixtures so
 verification cannot modify the normal application database.
 
+## Chat interactions
+
+Paste screenshots or copied images into the focused composer with Ctrl/Cmd+V.
+Images use the same preview, removal, limits and model compatibility checks as
+file selection. Ordinary text paste keeps its normal behaviour.
+
+A completed assistant message containing a fenced `html` or `htm` block offers
+**Open Artifact**. Preview, Code and Console share one responsive workspace. Code
+edits stay in memory; **Run** rebuilds the preview and clears its console, and
+**Reset** restores the assistant source without running it. Exactly one HTML
+block can share the message's CSS/JavaScript fences. Multiple HTML blocks remain
+independent candidates. Closing or switching releases the preview Blob URL.
+
+Artifacts run only in a Blob iframe with `sandbox="allow-scripts"`, an opaque
+origin and a separate restrictive CSP. External resources, network connections,
+frames, forms, popups and parent navigation are blocked. The main application CSP
+configuration is unchanged. Blob documents inherit the creator's CSP, so
+`index.html` supplies Tauri's per-response script nonce to preview construction;
+the main document does not gain unsafe-inline or eval permission. Inline event
+attributes become ordinary sandbox script handlers so they can carry that nonce.
+The Artifact CSP independently rejects external script sources, even with a
+nonce. Console messages require active-frame identity and run identity; values,
+message rate and retained history are bounded. This is a frontend preview, with
+no native command, filesystem or persistent workspace interface.
+
+Use a user message's **Edit** action to edit its text inline. Escape cancels;
+Ctrl/Cmd+Enter submits. Submission creates a branch with the exact earlier
+history, the edited user turn and the original attachment references, then uses
+the normal persisted-turn generation/retry path. The original conversation is
+unchanged. The native `branch_conversation` command accepts an optional
+`editedContent` argument; ordinary branching retains its inclusive-prefix
+contract. Both operations are transactional and retain the existing provenance
+and title convention. This batch adds no database migration or Artifact storage.
+
+With `pnpm dev` running, verify browser interactions without native data or paid
+requests:
+
+```sh
+uv run --with playwright python tests/ui-corrections-qa.py
+uv run --with playwright python tests/visual-hardening-qa.py
+uv run --with playwright python tests/feature-batch-a-qa.py
+```
+
+The Batch A harness exercises real Chromium image paste, both themes, side and
+overlay layouts, edited branching, Blob cleanup and sandbox probes under a
+release-equivalent inherited CSP. Screenshots and results go to `test-results/`.
+
 ## Android
 
 Install the JDK, Android SDK/NDK and Rust targets described in the

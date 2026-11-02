@@ -61,8 +61,12 @@ export const api = {
   updateConversation: (id: string, patch: ConversationPatch) =>
     invoke<Conversation>('update_conversation', { id, patch }),
   deleteConversation: (id: string) => invoke<void>('delete_conversation', { id }),
-  branch: (conversationId: string, messageId: string) =>
-    invoke<Conversation>('branch_conversation', { conversationId, messageId }),
+  branch: (conversationId: string, messageId: string, editedContent?: string) =>
+    invoke<Conversation>('branch_conversation', {
+      conversationId,
+      messageId,
+      ...(editedContent !== undefined ? { editedContent } : {}),
+    }),
   attachmentImage: (id: string, thumbnail = true) =>
     invoke<string>('attachment_image', { id, thumbnail }),
   discardAttachments: (ids: string[]) => invoke<void>('discard_attachments', { ids }),

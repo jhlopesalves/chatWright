@@ -18,6 +18,7 @@
     | 'down'
     | 'up'
     | 'copy'
+    | 'edit'
     | 'info'
     | 'retry'
     | 'sidebar'
@@ -51,6 +52,7 @@
     down: ['M5 9l7 7 7-7'],
     up: ['M5 15l7-7 7 7'],
     copy: ['M8 8h13v13H8ZM16 8V3H3v13h5'],
+    edit: ['M15 4l5 5M4 20l5-1L21 7l-5-5L4 14Z'],
     info: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0', 'M12 11v6M12 7h.01'],
     retry: ['M3 10a9 9 0 1 1 2 8', 'M3 4v6h6'],
     sidebar: ['M3 4h18v16H3ZM9 4v16'],

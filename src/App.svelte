@@ -28,6 +28,8 @@
   import AssistantEditor from './components/AssistantEditor.svelte';
   import SettingsEditor from './components/SettingsEditor.svelte';
   import Composer from './components/Composer.svelte';
+  import ArtifactPanel from './components/ArtifactPanel.svelte';
+  import type { ArtifactCandidate } from './lib/artifacts';
   import MessageTimeline from './components/MessageTimeline.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import Icon from './components/Icon.svelte';
@@ -107,6 +109,11 @@
   const draftStore = new DraftStore();
   const attachmentDrafts = draftStore.attachments;
   let branching = false;
+  let activeArtifact:
+    (ArtifactCandidate & { conversationId: string; trigger: HTMLButtonElement }) | null = null;
+  let artifactOverlay = false;
+  $: if (activeArtifact && activeArtifact.conversationId !== selectedConversationId)
+    activeArtifact = null;
   const drafts = draftStore.texts;
   let quickRoute: [ProviderId, string] | null = null;
   const generation = createGenerationController(
@@ -264,6 +271,7 @@
   }
   onMount(() => {
     narrowViewport = window.innerWidth <= 700;
+    artifactOverlay = window.innerWidth < 1280;
     appearance = loadAppearance();
     applyAppearance(appearance);
     try {
@@ -605,7 +613,7 @@
     }
   }
 
-  async function branchFrom(message: Message) {
+  async function branchFrom(message: Message, editedContent?: string) {
     if (
       !selectedConversationId ||
       currentSending ||
@@ -618,7 +626,7 @@
     error = '';
     try {
       rememberDraft();
-      const branch = await session.branch(selectedConversationId, message.id);
+      const branch = await session.branch(selectedConversationId, message.id, editedContent);
       draft = drafts.get(branch.id) ?? '';
       draftAttachments = attachmentDrafts.get(branch.id) ?? [];
       drawerOpen = false;
@@ -626,10 +634,18 @@
       void monthlyUsage.refresh();
       return branch;
     } catch (e) {
+      if (editedContent !== undefined) throw e;
       error = errorText(e);
     } finally {
       branching = false;
     }
+  }
+  async function editAndResend(message: Message, content: string) {
+    const branch = await branchFrom(message, content);
+    if (!branch) throw new Error('Wait for the current operation to finish before editing.');
+    await tick();
+    composer?.focus();
+    if (selectedConversationId === branch.id && !messagesLoading) await send(true);
   }
   async function regenerateFrom(prompt: Message) {
     // The existing branch API retains the exact prefix and persisted attachments.
@@ -640,7 +656,7 @@
     if (selectedConversationId === branch.id && !messagesLoading) await send(true);
   }
   async function send(retry = false) {
-    if (!selectedConversationId || isSending(selectedConversationId)) return;
+    if (!selectedConversationId || isSending(selectedConversationId) || branching) return;
     const sentText = draft;
     const content = draft.trim();
     const files = retry ? [] : [...draftAttachments];
@@ -794,6 +810,7 @@
   onkeydown={shortcut}
   onresize={() => {
     narrowViewport = window.innerWidth <= 700;
+    artifactOverlay = window.innerWidth < 1280;
     if (!narrowViewport) drawerOpen = false;
   }}
 />
@@ -806,10 +823,15 @@
       (supportsWeb(selectedModel) || currentConversation.webMode === 'auto')}
   />{/if}
 {#if loading}<div class="loading">Opening Personal Chat…</div>{:else}
-  <div class="app-shell" class:sidebar-collapsed={sidebarCollapsed}>
+  <div
+    class="app-shell"
+    class:sidebar-collapsed={sidebarCollapsed}
+    class:artifact-open={!!activeArtifact}
+  >
     <NavigationSidebar
       bind:this={sidebar}
       collapsed={sidebarCollapsed}
+      inert={!!activeArtifact && artifactOverlay}
       onToggle={toggleSidebar}
       {assistants}
       {folders}
@@ -833,7 +855,7 @@
         aria-label="Close navigation"
         onclick={() => (drawerOpen = false)}
       ></button>{/if}
-    <main class="chat-area" inert={drawerOpen}>
+    <main class="chat-area" inert={drawerOpen || (!!activeArtifact && artifactOverlay)}>
       {#if currentConversation}
         <header class="chat-header">
           {#if narrowViewport || sidebarCollapsed}
@@ -905,6 +927,9 @@
           onBranch={branchFrom}
           onRetry={() => send(true)}
           onRegenerate={regenerateFrom}
+          onEdit={editAndResend}
+          onArtifact={(artifact, trigger) =>
+            (activeArtifact = { ...artifact, conversationId: currentConversation!.id, trigger })}
         >
           <div slot="empty" class="empty-chat">
             {#if currentAssistant}<Avatar
@@ -945,7 +970,7 @@
             conversationId={currentConversation.id}
             phase={currentPhase}
             webStatus={currentWebStatus}
-            blocked={!!inputError || !!webError || messagesLoading}
+            blocked={!!inputError || !!webError || messagesLoading || branching}
             placeholder={`Message ${currentAssistant?.name ?? 'assistant'}…`}
             textSize={appearance.textSize}
             onChange={(value, files) => {
@@ -984,6 +1009,14 @@
         </div>
       {/if}
     </main>
+    {#if activeArtifact}{#key activeArtifact.id}
+        <ArtifactPanel
+          artifact={activeArtifact}
+          returnFocus={activeArtifact.trigger}
+          overlay={artifactOverlay}
+          onClose={() => (activeArtifact = null)}
+        />
+      {/key}{/if}
   </div>
 {/if}
 {#if error}<div class="toast-error" role="alert">

@@ -21,9 +21,9 @@ pub use assistants::{
 };
 pub use connection::{new_id, now, open, valid_provider, with_db, AppResult, Db};
 pub use conversations::{
-    branch_conversation, delete_conversation, get_conversation, list_conversations,
-    start_chat_with_attachments, update_conversation, Conversation, ConversationPatch,
-    StartChatInput, StartedChat,
+    branch_conversation, branch_with_edited_user_message, delete_conversation, get_conversation,
+    list_conversations, start_chat_with_attachments, update_conversation, Conversation,
+    ConversationPatch, StartChatInput, StartedChat,
 };
 #[cfg(test)]
 pub use conversations::{create_conversation, start_chat};

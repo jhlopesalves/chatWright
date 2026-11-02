@@ -271,8 +271,10 @@ export function createConversationSession(
       for (const [key, message] of finals) if (message.conversationId === id) finals.delete(key);
       if (snapshot().selectedId === id) clearSelection();
     },
-    async branch(id: string, messageId: string) {
-      const conversation = await backend.branch(id, messageId);
+    async branch(id: string, messageId: string, editedContent?: string) {
+      const conversation = await (editedContent === undefined
+        ? backend.branch(id, messageId)
+        : backend.branch(id, messageId, editedContent));
       upsert(conversation);
       await open(conversation.id);
       return conversation;

@@ -17,6 +17,7 @@
   export let selectedConversationId: string | null;
   export let drawerOpen: boolean;
   export let collapsed = false;
+  export let inert = false;
   export let onToggle: () => void = () => {};
   export let onClose: () => void;
   export let onNewChat: () => void;
@@ -270,6 +271,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 <aside
+  {inert}
   bind:this={navigationElement}
   class="navigation"
   class:mobile-open={drawerOpen}

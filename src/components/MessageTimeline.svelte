@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import { startsLocalDate, dateLabel } from '../lib/dates';
   import type { Message, Model } from '../lib/types';
+  import type { ArtifactCandidate } from '../lib/artifacts';
   import {
     captureScrollAnchor,
     restoreScrollAnchor,
@@ -29,6 +30,12 @@
   export let onBranch: (message: Message) => void;
   export let onRetry: () => void;
   export let onRegenerate: (prompt: Message) => void = () => {};
+  export let onEdit: (message: Message, content: string) => Promise<void> = async () => {};
+  let editingId: string | null = null;
+  export let onArtifact: (
+    artifact: ArtifactCandidate,
+    trigger: HTMLButtonElement,
+  ) => void = () => {};
   let scroll: HTMLDivElement;
   let pinned = true;
   let away = false;
@@ -152,6 +159,7 @@
   }
   $: if (conversationId !== lastConversation) {
     lastConversation = conversationId;
+    editingId = null;
     resetViewport();
   }
   // Opening another window in the same conversation invalidates old geometry too.
@@ -256,9 +264,15 @@
         <ChatMessage
           {message}
           {models}
+          {onArtifact}
           streaming={sending && message.status === 'partial' && index === messages.length - 1}
           onBranch={() => onBranch(message)}
           branchDisabled={sending || branching}
+          canEdit={!pending && message.role === 'user' && message.status === 'complete'}
+          editing={editingId === message.id}
+          onEdit={() => (editingId = message.id)}
+          onCancelEdit={() => (editingId = null)}
+          onSendEdit={(content) => onEdit(message, content)}
           canBranch={!pending && message.status === 'complete'}
           canRegenerate={!pending &&
             message.role === 'assistant' &&
@@ -271,7 +285,11 @@
           highlighted={highlightedId === message.id}
         />
       {/each}
-      {#if failedTurn}<button class="secondary retry" onclick={onRetry}>Retry response</button>{/if}
+      {#if failedTurn}<button
+          class="secondary retry"
+          disabled={sending || branching}
+          onclick={onRetry}>Retry response</button
+        >{/if}
       <div class="history-boundary" data-history="after">
         {#if hasMoreAfter}<button
             class="subtle"

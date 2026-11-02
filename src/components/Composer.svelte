@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { DraftAttachment } from '../lib/attachments';
-  import { selectAttachments } from '../lib/attachments';
+  import { clipboardImages, selectAttachments } from '../lib/attachments';
   import type { SendPhase } from '../lib/generation';
   import AttachmentPicker from './AttachmentPicker.svelte';
   import Icon from './Icon.svelte';
@@ -82,20 +82,7 @@
     }
   }
   function paste(event: ClipboardEvent) {
-    const files = Array.from(event.clipboardData?.items ?? [])
-      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-      .flatMap((item, i) => {
-        const file = item.getAsFile();
-        if (!file) return [];
-        const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1];
-        return [
-          new File(
-            [file],
-            `Screenshot-${new Date().toISOString().replace(/[:.]/g, '-')}-${i + 1}.${extension}`,
-            { type: file.type },
-          ),
-        ];
-      });
+    const files = clipboardImages(event.clipboardData);
     if (files.length) {
       event.preventDefault();
       addFiles(files);

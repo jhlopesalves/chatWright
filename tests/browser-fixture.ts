@@ -23,6 +23,7 @@ markStartup('modules-ready');
 const query = new URLSearchParams(location.search);
 const count = Number(query.get('count') ?? 20);
 const rich = query.get('rich') === 'true';
+const batchA = query.get('batch') === 'a';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
@@ -223,6 +224,24 @@ const fixture = Array.from({ length: count }, (_, i): Message => ({
   attachments: i === count - 2 ? visualAttachments : [],
   web: i % 2 === 0 ? null : technicalWeb,
 }));
+if (batchA && fixture.length >= 2) {
+  fixture[0].content = 'Build a small counter prototype.';
+  fixture[0].attachments = [attachments[0]];
+  fixture[1].web = null;
+  fixture[1].content = [
+    'A local counter prototype.',
+    '```html\n<main><h1>Counter</h1><button id="increment">Increment</button><output id="count">0</output></main>\n```',
+    '```css\nbody { font-family: system-ui; margin: 24px; color: #202124; background: #fff; } button { padding: 10px; margin-right: 12px; } output { font-size: 24px; }\n```',
+    '```js\nlet count = 0; document.querySelector("#increment").addEventListener("click", () => { document.querySelector("#count").textContent = String(++count); console.log("count", count); }); console.info("ready");\n```',
+  ].join('\n\n');
+  if (fixture.length >= 4) {
+    fixture[2].content = 'Build another document.';
+    fixture[2].attachments = [];
+    fixture[3].web = null;
+    fixture[3].content =
+      '```html\n<h1>Second Artifact</h1><script>console.log("second")</script>\n```';
+  }
+}
 if (mixed && fixture.length) {
   const message = fixture[fixture.length - 1];
   Object.assign(message, {
@@ -321,7 +340,7 @@ const updates = {
     }
     return '# Local analysis notes\n\n- Independent errors\n- Inspect the residuals\n\n\\[y=X\\beta+\\epsilon\\]';
   },
-  branch: async (id: string, messageId: string) => {
+  branch: async (id: string, messageId: string, editedContent?: string) => {
     const original = conversations.find((c) => c.id === id)!;
     const conversation = {
       ...original,
@@ -334,13 +353,21 @@ const updates = {
     const boundary = history.findIndex((m) => m.id === messageId);
     histories.set(
       conversation.id,
-      history.slice(0, boundary + 1).map((m) => ({
+      history.slice(0, boundary + (editedContent === undefined ? 1 : 0)).map((m) => ({
         ...m,
         id: crypto.randomUUID(),
         conversationId: conversation.id,
         historyCopy: true,
       })),
     );
+    if (editedContent !== undefined)
+      histories.get(conversation.id)!.push({
+        ...history[boundary],
+        id: crypto.randomUUID(),
+        conversationId: conversation.id,
+        content: editedContent,
+        historyCopy: false,
+      });
     conversations.unshift(conversation);
     return conversation;
   },
@@ -352,11 +379,22 @@ const updates = {
     conversations = conversations.filter((conversation) => conversation.id !== id);
     histories.delete(id);
   },
-  ingestAttachment: async (file: File) => ({
-    ...attachments[1],
-    id: crypto.randomUUID(),
-    originalName: file.name,
-  }),
+  ingestAttachment: async (file: File) => {
+    const stored: Attachment = {
+      ...attachments[1],
+      id: crypto.randomUUID(),
+      originalName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      kind: file.type.startsWith('image/')
+        ? 'image'
+        : file.type === 'application/pdf'
+          ? 'pdf'
+          : 'text',
+    };
+    attachments.push(stored);
+    return stored;
+  },
   discardAttachments: async () => {},
   startChat: async (input: Partial<Conversation>, content: string) => {
     const conversation = {
@@ -377,7 +415,7 @@ const updates = {
     histories.set(conversation.id, [user]);
     return { conversation, user };
   },
-  send: async (id: string, content: string, retry = false) => {
+  send: async (id: string, content: string, retry = false, attachmentIds: string[] = []) => {
     const user = retry
       ? null
       : {
@@ -386,6 +424,7 @@ const updates = {
           conversationId: id,
           role: 'user' as const,
           content,
+          attachments: attachmentIds.map((id) => attachments.find((a) => a.id === id)!),
           web: null,
         };
     const assistant = {

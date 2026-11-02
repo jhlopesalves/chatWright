@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Tauri replaces this token per response and authorises that nonce in CSP.
+         Blob previews inherit the main policy; only their inline scripts receive
+         this nonce. The main policy keeps unsafe-inline/eval disabled. -->
+    <meta name="artifact-script-nonce" content="__TAURI_SCRIPT_NONCE__" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Personal Chat</title>
   </head>

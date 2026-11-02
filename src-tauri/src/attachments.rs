@@ -941,6 +941,166 @@ mod tests {
     }
 
     #[test]
+    fn edited_branches_preserve_exact_prefix_attachments_source_and_accounting() {
+        let f = Fixture::new();
+        let first_image = f.attach("Screenshot-first.png", &png());
+        let first = db::start_chat_with_attachments(
+            &f.db,
+            start_input(),
+            "First",
+            std::slice::from_ref(&first_image.id),
+        )
+        .unwrap();
+        charge(&f.db, &first.conversation.id);
+        let image = f.attach("Screenshot-edit.png", &png());
+        let note = f.attach("notes.txt", b"exact attachment\r\n");
+        let user = db::insert_user_message(
+            &f.db,
+            &first.conversation.id,
+            "Original",
+            &[image.id.clone(), note.id.clone()],
+        )
+        .unwrap();
+        let answer = charge(&f.db, &first.conversation.id);
+        db::with_db(&f.db, |conn| {
+            conn.execute(
+                "UPDATE messages SET created_at='2099-01-01T00:00:00Z' WHERE conversation_id=?1",
+                [&first.conversation.id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let before =
+            serde_json::to_value(db::list_messages(&f.db, &first.conversation.id).unwrap())
+                .unwrap();
+        let conversation_before =
+            serde_json::to_value(db::get_conversation(&f.db, &first.conversation.id).unwrap())
+                .unwrap();
+        let accounted = totals(&f.db);
+        let exact = "  Edited\nnew line  ";
+        let branch =
+            db::branch_with_edited_user_message(&f.db, &first.conversation.id, &user.id, exact)
+                .unwrap();
+        let messages = db::list_messages(&f.db, &branch.id).unwrap();
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>(),
+            ["First", "Answer", exact]
+        );
+        assert!(messages[..2].iter().all(|m| m.history_copy));
+        assert!(!messages[2].history_copy);
+        assert_eq!(
+            messages[2]
+                .attachments
+                .iter()
+                .map(|a| &a.id)
+                .collect::<Vec<_>>(),
+            [&image.id, &note.id]
+        );
+        assert_eq!(messages[2].attachments[0].sha256, image.sha256);
+        assert_eq!(messages[2].attachments[1].original_name, note.original_name);
+        assert_eq!(messages[0].attachments[0].id, first_image.id);
+        assert_eq!(branch.branched_from_message_id, Some(user.id.clone()));
+        assert_eq!(
+            branch.branched_from_conversation_id,
+            Some(first.conversation.id.clone())
+        );
+        assert_eq!(
+            branch.title,
+            format!("{} (branch)", first.conversation.title)
+        );
+        assert_eq!(totals(&f.db), accounted);
+        assert_eq!(
+            serde_json::to_value(db::list_messages(&f.db, &first.conversation.id).unwrap())
+                .unwrap(),
+            before
+        );
+        assert_eq!(
+            serde_json::to_value(db::get_conversation(&f.db, &first.conversation.id).unwrap())
+                .unwrap(),
+            conversation_before
+        );
+
+        // Editing the first/last user turn and editing an edited branch use the
+        // same operation, without copying any subsequent assistant attempt.
+        let first_branch = db::branch_with_edited_user_message(
+            &f.db,
+            &first.conversation.id,
+            &first.user.id,
+            "New first",
+        )
+        .unwrap();
+        assert_eq!(db::list_messages(&f.db, &first_branch.id).unwrap().len(), 1);
+        let last_branch =
+            db::branch_with_edited_user_message(&f.db, &branch.id, &messages[2].id, "New last")
+                .unwrap();
+        assert_eq!(db::list_messages(&f.db, &last_branch.id).unwrap().len(), 3);
+        for (point, text) in [
+            (answer.id.as_str(), "invalid role"),
+            (user.id.as_str(), "Original"),
+            (user.id.as_str(), " \n "),
+            ("missing", "text"),
+        ] {
+            let count = db::list_conversations(&f.db).unwrap().len();
+            assert!(db::branch_with_edited_user_message(
+                &f.db,
+                &first.conversation.id,
+                point,
+                text
+            )
+            .is_err());
+            assert_eq!(db::list_conversations(&f.db).unwrap().len(), count);
+        }
+        let foreign = db::create_conversation(&f.db, None, Some(("openai", "gpt-4o"))).unwrap();
+        assert!(
+            db::branch_with_edited_user_message(&f.db, &foreign.id, &user.id, "edited").is_err()
+        );
+
+        // A failure after copying the prefix must roll back the entire branch.
+        let count = db::list_conversations(&f.db).unwrap().len();
+        db::with_db(&f.db, |conn| conn.execute_batch("CREATE TRIGGER reject_test_edit BEFORE INSERT ON messages WHEN NEW.content='reject edit' BEGIN SELECT RAISE(ABORT,'test failure'); END;")).unwrap();
+        assert!(db::branch_with_edited_user_message(
+            &f.db,
+            &first.conversation.id,
+            &user.id,
+            "reject edit"
+        )
+        .is_err());
+        assert_eq!(db::list_conversations(&f.db).unwrap().len(), count);
+        db::with_db(&f.db, |conn| {
+            conn.execute_batch("DROP TRIGGER reject_test_edit")
+        })
+        .unwrap();
+        db::with_db(&f.db, |conn| {
+            assert!(!conn.prepare("PRAGMA foreign_key_check")?.exists([])?);
+            assert_eq!(
+                conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+                8
+            );
+            assert_eq!(
+                conn.query_row("SELECT count(*) FROM attachments", [], |r| r
+                    .get::<_, i64>(0))?,
+                3
+            );
+            Ok(())
+        })
+        .unwrap();
+        // Shared binaries survive source deletion and vanish only after their
+        // final referencing branches are deleted.
+        db::delete_conversation(&f.db, &first.conversation.id).unwrap();
+        f.store.cleanup(&f.db, false).unwrap();
+        assert_eq!(f.store.read(&image).unwrap(), png());
+        for branch in [branch, first_branch, last_branch] {
+            db::delete_conversation(&f.db, &branch.id).unwrap();
+        }
+        f.store.cleanup(&f.db, false).unwrap();
+        assert!(!f.store.path(&image.id, "").unwrap().exists());
+        assert!(get(&f.db, &image.id).is_err());
+    }
+
+    #[test]
     fn branch_from_first_last_and_assistant_and_delete_branch_before_source() {
         let f = Fixture::new();
         let a = f.attach("note.md", b"# Exact\n");

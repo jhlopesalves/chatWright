@@ -100,3 +100,13 @@ test('attachment IDs and branch identity use structured command arguments', asyn
     messageId: 'message',
   });
 });
+
+test('edited branching uses an optional structured argument without changing ordinary branching', async () => {
+  const { api } = await import('../src/lib/api');
+  await api.branch('source', 'user', '  exact\ntext  ');
+  expect(invoke).toHaveBeenCalledWith('branch_conversation', {
+    conversationId: 'source',
+    messageId: 'user',
+    editedContent: '  exact\ntext  ',
+  });
+});

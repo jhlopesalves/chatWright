@@ -23,6 +23,47 @@ const types: Record<string, { kind: AttachmentKind; mime: string[] }> = {
 export const attachmentAccept =
   '.pdf,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,.gif,application/pdf,text/plain,text/markdown,image/png,image/jpeg,image/webp,image/gif';
 
+/** Read only the paste event. Items and files often expose the same images;
+ * prefer usable items as a group, falling back only when none can be read. */
+export function clipboardImages(
+  clipboard: Pick<DataTransfer, 'items' | 'files'> | null,
+  timestamp = new Date(),
+): File[] {
+  if (!clipboard) return [];
+  const items = Array.from(clipboard.items ?? [])
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .flatMap((item) => {
+      const file = item.getAsFile();
+      return file
+        ? [
+            file.type
+              ? file
+              : new File([file], file.name, {
+                  type: item.type,
+                  lastModified: file.lastModified,
+                }),
+          ]
+        : [];
+    });
+  const images = items.length
+    ? items
+    : Array.from(clipboard.files ?? []).filter((file) => file.type.startsWith('image/'));
+  return images.map((file, index) => {
+    const extension = Object.entries(types).find(
+      ([, type]) => type.kind === 'image' && type.mime.includes(file.type),
+    )?.[0];
+    // Unsupported types still reach the shared validator without MIME relabelling.
+    if (file.name.includes('.') && !/^(image|blob|screenshot)(\.[^.]+)?$/i.test(file.name))
+      return file;
+    const suffix = extension ?? file.type.slice(6).replace(/[^a-z0-9]/gi, '');
+    return new File(
+      [file],
+      `Screenshot-${timestamp.toISOString().replace(/[:.]/g, '-')}-${index + 1}.${suffix}`,
+      { type: file.type, lastModified: timestamp.getTime() },
+    );
+  });
+}
+
 export function fileSize(bytes: number): string {
   return bytes < 1024
     ? `${bytes} B`
