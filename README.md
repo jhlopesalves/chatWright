@@ -146,15 +146,17 @@ The original binary and the complete extraction remain available locally.
 Migration **009** extends attachment kinds, rebuilds the existing search triggers
 and creates extraction persistence without changing attachment IDs/references.
 Migration **010** adds cascading `message_tool_runs` and an accounting-uncertainty
-flag. Message hydration now uses **seven SELECTs** per non-empty selection,
-including a single ordered tool-run relation query. Branches copy tool runs with
-new row IDs and retain non-billable history semantics.
+flag. Migration **011** adds request-mode provenance and native response surfaces.
+Message hydration uses **nine SELECTs** per non-empty selection, including one
+ordered query each for tool runs, modes and surfaces. Branches copy their metadata
+with new row IDs and retain non-billable history semantics.
 
-`AppState` owns an injected `ToolRegistry`; the production registry is empty.
-There is no Tools control or production executor. Registered functions have
+`AppState` owns the production `ToolRegistry` catalogue; each request receives
+only the functions selected by its typed Study/Visual policy. Ordinary requests
+advertise no local functions. Registered functions have
 bounded names, descriptions and self-contained object schemas. The deliberately
 small strict-schema vocabulary supports typed/nullable properties, nested
-objects/arrays and enums; registration rejects unsupported vocabulary and
+objects/arrays, enums and bounded nested alternatives; registration rejects unsupported vocabulary and
 references. Executors return cancellable futures with structured JSON output
 and receive conversation/message identity and explicit attachment permissions.
 The deterministic `test_echo` executor exists only under `cfg(test)`.
@@ -179,9 +181,10 @@ and [OpenRouter tool calling](https://openrouter.ai/docs/guides/features/tool-ca
 Usage sums all provider turns, with each request estimated separately at its own
 pricing/context tier. Known cost and token subtotals retain explicit uncertainty
 when any request omits accounting. The existing request ID denotes the final
-provider request; each tool run retains its originating request ID. Only stable
-final assistant state enters later history; retries do not replay internal tools.
-Python/Pyodide, subprocesses, generated files and executable local tools remain
+provider request; each tool run retains its originating request ID. Unfinished
+assistant prose and provider state stay out of later history; validated native
+surfaces remain available as data context. Retries do not replay internal tools.
+Python/Pyodide, subprocesses, generated files and arbitrary code execution remain
 outside this batch.
 
 Offline tests include synthetic Office containers/BIFF records, local HTTP/SSE
@@ -192,6 +195,13 @@ in Chromium at desktop/mobile widths. These fixtures make no paid requests;
 they do not establish live vendor-model interoperability or Android behaviour.
 
 ## Chat interactions
+
+The composer **+** menu contains Add files, Study, Visual and Web. Study and
+Visual apply to one accepted turn and can be combined. Visual enables native
+charts/diagrams; Study enables structured questions, exercises, checkpoints and
+progressive hints. Activity answers become ordinary visible Study turns.
+See [Batch C architecture and verification](REQUEST_MODES.md) for schemas,
+provenance, compatibility gates, safety boundaries and the offline QA harness.
 
 Paste screenshots or copied images into the focused composer with Ctrl/Cmd+V.
 Images use the same preview, removal, limits and model compatibility checks as
@@ -223,7 +233,8 @@ the normal persisted-turn generation/retry path. The original conversation is
 unchanged. The native `branch_conversation` command accepts an optional
 `editedContent` argument; ordinary branching retains its inclusive-prefix
 contract. Both operations are transactional and retain the existing provenance
-and title convention. This batch adds no database migration or Artifact storage.
+and title convention. The Batch A Artifact and edited-branch implementation
+introduced no database migration or persistent Artifact storage.
 
 With `pnpm dev` running, verify browser interactions without native data or paid
 requests:

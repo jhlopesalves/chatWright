@@ -1,3 +1,5 @@
+import type { MessageSurface, RequestMode } from './surfaces';
+export type { RequestMode, MessageSurface } from './surfaces';
 export interface Settings {
   personalInstructions: string;
   monthlyBudget: number | null;
@@ -125,6 +127,9 @@ export interface Message {
   attachments?: Attachment[];
   historyCopy?: boolean;
   toolRuns?: ToolRun[];
+  requestModes?: RequestMode[];
+  studyResponse?: boolean;
+  surfaces?: MessageSurface[];
   web?: WebResult | null;
 }
 export interface ToolRun {

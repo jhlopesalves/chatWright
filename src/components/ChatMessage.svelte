@@ -9,6 +9,10 @@
   import { formatUsd } from '../lib/usage';
   import AttachmentCard from './AttachmentCard.svelte';
   import EditMessage from './EditMessage.svelte';
+  import MessageSurface from './MessageSurface.svelte';
+  export let activityDisabled = false;
+  export let onActivityAnswer: (id: string, content: string) => Promise<boolean> = async () =>
+    false;
   import { artifactCandidates, type ArtifactCandidate } from '../lib/artifacts';
   export let message: Message;
   export let streaming = false;
@@ -121,6 +125,14 @@
       sources={message.web?.sources ?? []}
       {streaming}
     />{/if}
+  {#if message.role === 'assistant'}{#each (message.surfaces ?? []).slice(0, 8) as surface (surface.id)}<MessageSurface
+        {surface}
+        disabled={activityDisabled || streaming}
+        onAnswer={onActivityAnswer}
+      />{/each}{/if}
+  {#if message.role === 'user' && message.requestModes?.length}<p class="message-mode-provenance">
+      {message.requestModes.map((mode) => (mode === 'study' ? 'Study' : 'Visual')).join(' · ')}
+    </p>{/if}
   {#if message.attachments?.length}<div
       class="attachment-list sent-attachments"
       aria-label="Message attachments"

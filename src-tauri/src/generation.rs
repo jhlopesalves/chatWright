@@ -4,6 +4,74 @@ use crate::{db::AppResult, state::AppState};
 use std::collections::HashMap;
 use tokio::sync::watch;
 
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum RequestMode {
+    Study,
+    Visual,
+}
+impl RequestMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Study => "study",
+            Self::Visual => "visual",
+        }
+    }
+}
+
+/// A policy belongs to one logical user turn, including retries of that turn.
+#[derive(Clone, Copy, Default)]
+pub struct RequestPolicy {
+    pub study: bool,
+    pub visual: bool,
+}
+impl RequestPolicy {
+    pub fn from_modes(modes: &[RequestMode]) -> Self {
+        Self {
+            study: modes.contains(&RequestMode::Study),
+            visual: modes.contains(&RequestMode::Visual),
+        }
+    }
+    pub fn tools(self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if self.study {
+            names.push("present_learning_activity");
+        }
+        if self.visual {
+            names.extend(["render_chart", "render_diagram"]);
+        }
+        names
+    }
+    pub fn instructions(self) -> String {
+        let mut parts = Vec::new();
+        if self.study {
+            parts.push("Study mode: Build understanding incrementally. Use active recall and application when useful, explain when needed, and give feedback on the learner's attempts. Ask questions that test understanding without forcing a quiz into every response. Avoid revealing a full solution while the learner is attempting a task. Adapt difficulty to demonstrated understanding. Use present_learning_activity for useful structured questions, exercises or checkpoints; never include hidden solutions or grading keys.");
+        }
+        if self.visual {
+            parts.push("Visual mode: Use a visual when it materially improves comprehension; prefer prose when clearer. Use render_chart for quantitative data and render_diagram for processes, relationships, hierarchy or ordered progression. Accompany visuals with enough prose to interpret them. Use these trusted tools rather than emitting HTML or SVG as a substitute. At most three charts/diagrams may be created per response.");
+        }
+        parts.join("\n\n")
+    }
+    pub fn apply(self, provider: &str, body: &mut serde_json::Value) {
+        let instructions = self.instructions();
+        if instructions.is_empty() {
+            return;
+        }
+        if provider == "openai" {
+            let previous = body["instructions"].as_str().unwrap_or_default();
+            body["instructions"] =
+                serde_json::json!(format!("{previous}\n\n{instructions}").trim());
+        } else if let Some(messages) = body["messages"].as_array_mut() {
+            messages.insert(
+                0,
+                serde_json::json!({"role":"system", "content":instructions}),
+            );
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Generations {
     pub(crate) active: HashMap<String, (watch::Sender<bool>, watch::Receiver<bool>)>,

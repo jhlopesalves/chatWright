@@ -1,5 +1,5 @@
 //! Application-owned local functions. Providers only describe calls; dispatch is
-//! restricted to this injected registry. Production intentionally registers none.
+//! restricted to the request's selected registry.
 use crate::db::{AppResult, Model};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -115,6 +115,8 @@ pub struct ToolRun {
 pub struct ToolContext {
     pub conversation_id: String,
     pub message_id: String,
+    /// Supplied by orchestration only after the provenance row exists.
+    pub run_id: Option<String>,
     pub permitted_attachment_ids: Vec<String>,
     pub cancel: watch::Receiver<bool>,
 }
@@ -140,6 +142,7 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = AppResult<Value>> + Send +
 pub trait ToolExecutor: Send + Sync {
     fn execute<'a>(&'a self, arguments: &'a Value, context: &'a ToolContext) -> ToolFuture<'a>;
 }
+#[derive(Clone)]
 struct RegisteredTool {
     definition: ToolDefinition,
     executor: Arc<dyn ToolExecutor>,
@@ -181,6 +184,17 @@ fn validate_schema(value: &Value, depth: usize) -> AppResult<()> {
     Ok(())
 }
 impl ToolRegistry {
+    pub fn select(&self, names: &[&str]) -> AppResult<Self> {
+        let mut tools = BTreeMap::new();
+        for name in names {
+            let tool = self
+                .tools
+                .get(*name)
+                .ok_or("A requested mode is unavailable.")?;
+            tools.insert((*name).into(), tool.clone());
+        }
+        Ok(Self { tools })
+    }
     pub fn new(entries: Vec<(ToolDefinition, Arc<dyn ToolExecutor>)>) -> AppResult<Self> {
         let mut tools = BTreeMap::new();
         if entries.len() > 32 {
@@ -379,11 +393,25 @@ fn check_input_schema(schema: &Value, depth: usize) -> AppResult<()> {
             "enum",
             "description",
             "title",
+            "anyOf",
         ]
         .contains(&key.as_str())
         {
             return Err(format!("Unsupported local tool schema keyword: {key}"));
         }
+    }
+    if let Some(branches) = map.get("anyOf") {
+        let branches = branches
+            .as_array()
+            .filter(|items| !items.is_empty() && items.len() <= 8)
+            .ok_or("Invalid tool schema alternatives")?;
+        if map.len() != 1 {
+            return Err("Schema alternatives cannot have sibling constraints".into());
+        }
+        for branch in branches {
+            check_input_schema(branch, depth + 1)?;
+        }
+        return Ok(());
     }
     let types: Vec<&str> = if let Some(types) = schema["type"].as_array() {
         types
@@ -431,6 +459,9 @@ fn check_input_schema(schema: &Value, depth: usize) -> AppResult<()> {
     Ok(())
 }
 fn arguments_match(schema: &Value, value: &Value) -> bool {
+    if let Some(branches) = schema["anyOf"].as_array() {
+        return branches.iter().any(|branch| arguments_match(branch, value));
+    }
     let matches = |kind: &str| match kind {
         "object" => value.is_object(),
         "array" => value.is_array(),
@@ -484,6 +515,7 @@ mod tests {
             ToolContext {
                 conversation_id: "conversation".into(),
                 message_id: "message".into(),
+                run_id: None,
                 permitted_attachment_ids: vec![],
                 cancel,
             },

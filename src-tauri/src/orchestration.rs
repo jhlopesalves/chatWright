@@ -345,7 +345,11 @@ pub async fn run(
             if let Err(error) = db::update_tool_run(db, &id, ToolRunStatus::Running, None, None) {
                 return totals.finish(None, None, Some(error));
             }
-            let result = registry.execute(call, &context).await;
+            let execution_context = ToolContext {
+                run_id: Some(id.clone()),
+                ..context.clone()
+            };
+            let result = registry.execute(call, &execution_context).await;
             match result {
                 Ok(result) => {
                     let status = if result.is_error {

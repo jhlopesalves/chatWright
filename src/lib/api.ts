@@ -21,6 +21,7 @@ import type {
   SearchResult,
   MessagePage,
   MessagePageInput,
+  RequestMode,
 } from './types';
 
 export const api = {
@@ -51,11 +52,17 @@ export const api = {
     invoke<Folder>('save_folder', { name, id }),
   deleteFolder: (id: string) => invoke<void>('delete_folder', { id }),
   conversations: () => invoke<Conversation[]>('list_conversations'),
-  startChat: (input: StartChatInput, content: string, attachmentIds: string[] = []) =>
+  startChat: (
+    input: StartChatInput,
+    content: string,
+    attachmentIds: string[] = [],
+    requestModes: RequestMode[] = [],
+  ) =>
     invoke<StartedChat>('start_chat', {
       input,
       content,
       ...(attachmentIds.length ? { attachmentIds } : {}),
+      ...(requestModes.length ? { requestModes } : {}),
     }),
   quickChatRoute: () => invoke<[ProviderId, string] | null>('quick_chat_route'),
   updateConversation: (id: string, patch: ConversationPatch) =>
@@ -90,12 +97,21 @@ export const api = {
       conversationId,
       ...(scope === 'conversation' ? { since: null, until: null } : localUsagePeriod(scope)),
     }),
-  send: (conversationId: string, content: string, retry = false, attachmentIds: string[] = []) =>
+  send: (
+    conversationId: string,
+    content: string,
+    retry = false,
+    attachmentIds: string[] = [],
+    requestModes: RequestMode[] = [],
+    activitySurfaceId?: string,
+  ) =>
     invoke<SendResult>('send_chat', {
       conversationId,
       content,
       retry,
       ...(attachmentIds.length ? { attachmentIds } : {}),
+      ...(requestModes.length ? { requestModes } : {}),
+      ...(activitySurfaceId ? { activitySurfaceId } : {}),
     }),
   stop: (conversationId: string) => invoke<void>('stop_chat', { conversationId }),
 };

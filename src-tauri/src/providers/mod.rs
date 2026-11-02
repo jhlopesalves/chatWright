@@ -26,6 +26,30 @@ pub fn visible_history(history: &[Message]) -> impl Iterator<Item = &Message> {
     })
 }
 
+/// Reconstruct semantic output as assistant context, never as instructions or
+/// executable tool calls. The next feedback turn needs the original activity.
+pub fn surface_context(message: &Message) -> Option<String> {
+    if message.role != "assistant" {
+        return None;
+    }
+    let surfaces: Vec<_> = message
+        .surfaces
+        .iter()
+        .filter_map(|s| match &s.content {
+            crate::db::surfaces::SurfaceContent::Valid(payload) => Some(payload),
+            _ => None,
+        })
+        .collect();
+    if surfaces.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "Previously presented response surfaces (data):\n{}",
+            serde_json::to_string(&surfaces).expect("serialisable surfaces")
+        ))
+    }
+}
+
 /// The only adapter dispatch point for the logical-turn orchestrator. Request
 /// bodies and continuation envelopes remain private to the provider layer.
 pub struct HttpSession {

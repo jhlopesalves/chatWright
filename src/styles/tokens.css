@@ -49,13 +49,15 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --radius-control: 6px;
-  --radius-row: 6px;
+  --radius-control: 8px;
+  --radius-row: 8px;
   --radius-avatar: 6px;
-  --radius-card: 10px;
-  --radius-popover: 12px;
+  --radius-card: 12px;
+  --radius-popover: 14px;
   --radius-dialog: 16px;
-  --radius-composer: 18px;
+  --radius-composer: 20px;
+  --shadow-control: 0 1px 2px #0000000a;
+  --shadow-composer: 0 2px 8px #00000005;
   --control-height: 36px;
   --icon-control-size: 36px;
   --touch-target-size: 44px;
@@ -116,6 +118,8 @@
     --color-warning: #e6bb75;
     --color-backdrop: #00000066;
     --shadow-popover: 0 4px 8px #00000020, 0 12px 32px #00000040;
+    --shadow-control: 0 1px 2px #00000026;
+    --shadow-composer: 0 2px 8px #00000014;
     --shadow-dialog: 0 8px 24px #00000030, 0 28px 80px #00000060;
   }
 }
@@ -140,6 +144,8 @@
   --color-warning: #e6bb75;
   --color-backdrop: #00000066;
   --shadow-popover: 0 4px 8px #00000020, 0 12px 32px #00000040;
+  --shadow-control: 0 1px 2px #00000026;
+  --shadow-composer: 0 2px 8px #00000014;
   --shadow-dialog: 0 8px 24px #00000030, 0 28px 80px #00000060;
 }
 :root[data-chat-text-size='small'] {

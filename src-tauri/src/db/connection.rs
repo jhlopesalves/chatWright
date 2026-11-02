@@ -150,6 +150,14 @@ pub fn open(path: &Path) -> AppResult<Db> {
         }
         migration.map_err(|e| e.to_string())?;
     }
+    if version < 11 {
+        let migration =
+            connection.execute_batch(include_str!("../../migrations/011_request_surfaces.sql"));
+        if migration.is_err() {
+            let _ = connection.execute_batch("ROLLBACK;");
+        }
+        migration.map_err(|e| e.to_string())?;
+    }
     Ok(Mutex::new(connection))
 }
 

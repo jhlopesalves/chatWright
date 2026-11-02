@@ -3,12 +3,20 @@
 use crate::{
     attachments,
     db::{self, AppResult, Assistant, Conversation, ConversationPatch, Message, Model},
+    generation::{RequestMode, RequestPolicy},
     providers::{self, openai, openrouter, shared::StreamEvent},
     state::AppState,
     web,
 };
 use serde::Serialize;
 use tauri::{Emitter, State};
+
+fn checked_modes(modes: Vec<RequestMode>) -> AppResult<Vec<RequestMode>> {
+    if modes.len() > 2 || (modes.len() == 2 && modes[0] == modes[1]) {
+        return Err("Invalid request mode selection.".into());
+    }
+    Ok(modes)
+}
 
 fn staged_inputs(state: &AppState, ids: &[String]) -> AppResult<Vec<attachments::Attachment>> {
     if ids.len() > attachments::limits().max_count {
@@ -61,7 +69,21 @@ fn prepare_request(
     assistant: Option<&Assistant>,
     personal: &str,
 ) -> AppResult<serde_json::Value> {
-    state.tools.preflight(model)?;
+    let turn = history.iter().rev().find(|message| message.role == "user");
+    let policy =
+        RequestPolicy::from_modes(turn.map(|m| m.request_modes.as_slice()).unwrap_or_default());
+    if (policy.study || policy.visual)
+        && !model.is_some_and(|m| m.metadata["tools"]["supportsFunctions"] == true)
+    {
+        return Err("Study and Visual require a model with verified tool support.".into());
+    }
+    let tools = state.tools.select(&policy.tools())?;
+    tools.preflight(model)?;
+    let mut effective_conversation = conversation.clone();
+    if turn.is_some_and(|m| m.study_response) {
+        effective_conversation.web_mode = "off".into();
+    }
+    let conversation = &effective_conversation;
     let web = db::web_settings(&state.db)?;
     web::validate_mode(&conversation.web_mode, model)?;
     // Let the existing builders filter unsupported settings before reserving
@@ -88,13 +110,20 @@ fn prepare_request(
         } else {
             None
         };
+    let mut budget_instructions = providers::instructions(personal, assistant);
+    budget_instructions.push_str(&policy.instructions());
+    for message in history.iter() {
+        if let Some(context) = providers::surface_context(message) {
+            budget_instructions.push_str(&context);
+        }
+    }
     attachments::prepare_history(
         &state.db,
         &state.attachments,
         &conversation.provider_id,
         web_context_model.as_ref().or(model),
         history,
-        &providers::instructions(personal, assistant),
+        &budget_instructions,
         reserved_output,
     )
     .map_err(|error| {
@@ -111,7 +140,8 @@ fn prepare_request(
         }
         _ => Err("Unknown provider".into()),
     }?;
-    let definitions = state.tools.definitions();
+    policy.apply(&conversation.provider_id, &mut body);
+    let definitions = tools.definitions();
     match conversation.provider_id.as_str() {
         "openai" => openai::add_local_tools(&mut body, &definitions),
         "openrouter" => openrouter::add_local_tools(&mut body, &definitions),
@@ -140,6 +170,7 @@ pub(crate) fn start_chat(
     input: db::StartChatInput,
     content: String,
     attachment_ids: Option<Vec<String>>,
+    request_modes: Option<Vec<RequestMode>>,
 ) -> AppResult<db::StartedChat> {
     let generations = state
         .generations
@@ -180,11 +211,13 @@ pub(crate) fn start_chat(
         .map(|id| db::get_assistant(&state.db, id))
         .transpose()?;
     let personal = db::setting(&state.db, "personal_instructions")?.unwrap_or_default();
+    let modes = checked_modes(request_modes.unwrap_or_default())?;
     let mut history = vec![db::draft_message(
         "pending",
         content.trim(),
         staged_inputs(&state, &ids)?,
     )];
+    history[0].request_modes = modes.clone();
     prepare_request(
         &state,
         &preview,
@@ -193,7 +226,7 @@ pub(crate) fn start_chat(
         assistant.as_ref(),
         &personal,
     )?;
-    let started = db::start_chat_with_attachments(&state.db, input, &content, &ids)?;
+    let started = db::start_chat_with_request(&state.db, input, &content, &ids, &modes)?;
     drop(generations);
     if ordinary {
         db::set_setting(
@@ -226,6 +259,8 @@ pub(crate) struct SendResult {
 }
 
 #[tauri::command]
+// Tauri maps named IPC arguments at this boundary; state and app are injected.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn send_chat(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -233,6 +268,8 @@ pub(crate) fn send_chat(
     content: String,
     retry: bool,
     attachment_ids: Option<Vec<String>>,
+    request_modes: Option<Vec<RequestMode>>,
+    activity_surface_id: Option<String>,
 ) -> AppResult<SendResult> {
     let conversation = db::get_conversation(&state.db, &conversation_id)?;
     let key = db::setting(&state.db, &format!("{}_api_key", conversation.provider_id))?
@@ -268,6 +305,17 @@ pub(crate) fn send_chat(
         return Err("A response is already generating in this conversation".into());
     }
     let ids = attachment_ids.unwrap_or_default();
+    let modes = checked_modes(request_modes.unwrap_or_default())?;
+    let study_response = activity_surface_id.is_some();
+    if retry && (!modes.is_empty() || study_response) {
+        return Err("Retry uses the saved turn's request modes.".into());
+    }
+    if let Some(surface) = activity_surface_id.as_deref() {
+        db::validate_activity_source(&state.db, &conversation_id, surface)?;
+        if modes != [RequestMode::Study] || content.len() > 17 * 1024 || !ids.is_empty() {
+            return Err("Invalid learning activity response.".into());
+        }
+    }
     if retry && !ids.is_empty() {
         return Err("Retry uses the persisted message attachments".into());
     }
@@ -286,6 +334,9 @@ pub(crate) fn send_chat(
             content.trim(),
             staged_inputs(&state, &ids)?,
         ));
+        let draft = history.last_mut().expect("new user turn");
+        draft.request_modes = modes.clone();
+        draft.study_response = study_response;
     }
     // All preflight checks happen before any new row or paid request exists.
     let body = prepare_request(
@@ -304,11 +355,13 @@ pub(crate) fn send_chat(
     let user = if retry {
         None
     } else {
-        Some(db::insert_user_message(
+        Some(db::insert_user_request(
             &state.db,
             &conversation_id,
             content.trim(),
             &ids,
+            &modes,
+            study_response,
         )?)
     };
     if is_first_user_message && conversation.title == "New conversation" {
@@ -350,7 +403,15 @@ pub(crate) fn send_chat(
     drop(generations);
     let database = state.db.clone();
     let client = state.client.clone();
-    let tools = state.tools.clone();
+    let policy = RequestPolicy::from_modes(
+        &history
+            .iter()
+            .rev()
+            .find(|m| m.role == "user")
+            .expect("preflight user")
+            .request_modes,
+    );
+    let tools = state.tools.select(&policy.tools())?;
     let permitted_attachment_ids = history
         .iter()
         .flat_map(|m| m.attachments.iter().map(|a| a.id.clone()))
@@ -412,6 +473,7 @@ pub(crate) fn send_chat(
             crate::tools::ToolContext {
                 conversation_id: event_conversation_id.clone(),
                 message_id: message_id.clone(),
+                run_id: None,
                 permitted_attachment_ids,
                 cancel: rx,
             },
@@ -806,9 +868,10 @@ mod tests {
     fn function_preflight_requires_verified_support_and_composes_hosted_tools() {
         let root =
             std::env::temp_dir().join(format!("personal-chat-tool-preflight-{}", db::new_id()));
+        let database = Arc::new(db::open(&root.join("test.sqlite3")).unwrap());
         let state = AppState {
-            tools: Arc::new(crate::tools::testing::registry()),
-            db: Arc::new(db::open(&root.join("test.sqlite3")).unwrap()),
+            tools: Arc::new(crate::surface_tools::registry(database.clone()).unwrap()),
+            db: database,
             attachments: attachments::Store::new(root.join("attachments")).unwrap(),
             client: reqwest::Client::new(),
             generations: Arc::new(Mutex::new(Generations::default())),
@@ -817,12 +880,13 @@ mod tests {
             db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
         let mut model = request_model(&state, &chat).unwrap().unwrap();
         let mut history = vec![db::draft_message(&chat.id, "Hello", vec![])];
+        history[0].request_modes = vec![RequestMode::Visual];
         for support in [serde_json::Value::Null, serde_json::json!(false)] {
             model.metadata["tools"]["supportsFunctions"] = support;
             assert!(
                 prepare_request(&state, &chat, &mut history, Some(&model), None, "")
                     .unwrap_err()
-                    .contains("unsupported or unverified")
+                    .contains("verified tool support")
             );
         }
         model = request_model(&state, &chat).unwrap().unwrap();
@@ -848,6 +912,115 @@ mod tests {
                 .unwrap_err()
                 .contains("no content was truncated")
         );
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn request_policy_composes_exact_provider_tools_and_activity_replies_keep_web_off() {
+        let root = std::env::temp_dir().join(format!("personal-chat-policy-{}", db::new_id()));
+        let database = Arc::new(db::open(&root.join("test.sqlite3")).unwrap());
+        let state = AppState {
+            tools: Arc::new(crate::surface_tools::registry(database.clone()).unwrap()),
+            db: database,
+            attachments: attachments::Store::new(root.join("attachments")).unwrap(),
+            client: reqwest::Client::new(),
+            generations: Arc::new(Mutex::new(Generations::default())),
+        };
+        let mut chat =
+            db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
+        let direct = request_model(&state, &chat).unwrap().unwrap();
+        for provider in ["openai", "openrouter"] {
+            chat.provider_id = provider.into();
+            let mut model = direct.clone();
+            model.provider_id = provider.into();
+            model.supported_parameters = vec!["tools".into()];
+            if provider == "openrouter" {
+                openrouter::annotate_model(&mut model);
+            }
+            for (modes, web) in [
+                (vec![], false),
+                (vec![RequestMode::Visual], false),
+                (vec![RequestMode::Study], false),
+                (vec![RequestMode::Study, RequestMode::Visual], false),
+                (vec![RequestMode::Study, RequestMode::Visual], true),
+            ] {
+                chat.web_mode = if web { "auto" } else { "off" }.into();
+                let mut history = vec![db::draft_message(&chat.id, "Question", vec![])];
+                history[0].request_modes = modes.clone();
+                let body = prepare_request(
+                    &state,
+                    &chat,
+                    &mut history,
+                    Some(&model),
+                    None,
+                    "Keep personal instructions",
+                )
+                .unwrap();
+                let functions: Vec<_> = body["tools"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| t["type"] == "function")
+                    .map(|t| {
+                        if provider == "openai" {
+                            t["name"].as_str().unwrap()
+                        } else {
+                            t["function"]["name"].as_str().unwrap()
+                        }
+                    })
+                    .collect();
+                let mut expected = RequestPolicy::from_modes(&modes).tools();
+                expected.sort();
+                assert_eq!(functions, expected);
+                let hosted = body["tools"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| t["type"] != "function")
+                    .count();
+                assert_eq!(
+                    hosted,
+                    if web {
+                        if provider == "openai" {
+                            1
+                        } else {
+                            2
+                        }
+                    } else {
+                        0
+                    }
+                );
+                let serialised = body.to_string();
+                assert!(serialised.contains("Keep personal instructions"));
+                assert_eq!(
+                    serialised.contains("Study mode:"),
+                    modes.contains(&RequestMode::Study)
+                );
+                assert_eq!(
+                    serialised.contains("Visual mode:"),
+                    modes.contains(&RequestMode::Visual)
+                );
+                if web {
+                    history[0].request_modes = vec![RequestMode::Study];
+                    history[0].study_response = true;
+                    let reply =
+                        prepare_request(&state, &chat, &mut history, Some(&model), None, "")
+                            .unwrap();
+                    assert!(reply["tools"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .all(|t| t["type"] == "function"));
+                    assert_eq!(chat.web_mode, "auto");
+                }
+                // Historical invocation metadata never turns the next request's modes on.
+                history.push(db::draft_message(&chat.id, "Ordinary next turn", vec![]));
+                chat.web_mode = "off".into();
+                let ordinary =
+                    prepare_request(&state, &chat, &mut history, Some(&model), None, "").unwrap();
+                assert!(ordinary.get("tools").is_none());
+            }
+        }
         drop(state);
         std::fs::remove_dir_all(root).unwrap();
     }

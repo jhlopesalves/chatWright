@@ -3,8 +3,8 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 use tokio::sync::watch;
 
+use super::instructions;
 use super::shared::{event_end, nonnegative_token, Completion, ProviderTurn};
-use super::{instructions, visible_history};
 use crate::db::{self, AppResult, Assistant, Conversation, Message, Model};
 use crate::web::{self, WebActivity, WebSettings};
 
@@ -146,7 +146,15 @@ pub fn build_request(
     history: &[Message],
 ) -> Value {
     let mut input = Vec::new();
-    for message in visible_history(history) {
+    for message in history {
+        if message.role != "user" && message.status != "complete" {
+            // A successful native activity remains usable after interruption;
+            // only its validated data is replayed, never unfinished prose/state.
+            if let Some(context) = super::surface_context(message) {
+                input.push(json!({"role":"assistant","content":context}));
+            }
+            continue;
+        }
         if message.role == "assistant"
             && message.provider_id.as_deref() == Some("openai")
             && message.model_id.as_deref() == Some(&conversation.model_id)
@@ -159,11 +167,17 @@ pub fn build_request(
                 let has_message = items.iter().any(|item| item["type"] == "message");
                 input.extend(items);
                 if has_message {
+                    if let Some(context) = super::surface_context(message) {
+                        input.push(json!({"role":"assistant","content":context}));
+                    }
                     continue;
                 }
             }
         }
         input.push(json!({"role": message.role, "content": message.input_content.as_ref().cloned().unwrap_or_else(|| json!(message.content))}));
+        if let Some(context) = super::surface_context(message) {
+            input.push(json!({"role":"assistant","content":context}));
+        }
     }
     let mut body = json!({"model": conversation.model_id, "input": input, "stream": true,
         "store": false});

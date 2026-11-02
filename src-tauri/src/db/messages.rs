@@ -36,6 +36,9 @@ pub struct Message {
     pub attachments: Vec<crate::attachments::Attachment>,
     pub history_copy: bool,
     pub tool_runs: Vec<crate::tools::ToolRun>,
+    pub request_modes: Vec<crate::generation::RequestMode>,
+    pub study_response: bool,
+    pub surfaces: Vec<super::MessageSurface>,
     pub web: Option<crate::web::WebResult>,
     /// Request-only structured content; never stored or returned to the webview.
     #[serde(skip_serializing)]
@@ -72,6 +75,9 @@ pub(super) fn message_row(row: &Row<'_>) -> rusqlite::Result<Message> {
         history_copy: row.get(23)?,
         web: None,
         tool_runs: Vec::new(),
+        request_modes: Vec::new(),
+        study_response: false,
+        surfaces: Vec::new(),
         input_content: None,
         pricing_snapshot: row
             .get::<_, Option<String>>(22)?
@@ -113,15 +119,30 @@ pub fn draft_message(
         history_copy: false,
         web: None,
         tool_runs: Vec::new(),
+        request_modes: Vec::new(),
+        study_response: false,
+        surfaces: Vec::new(),
         input_content: None,
     }
 }
 
+#[cfg(test)]
 pub fn insert_user_message(
     db: &Db,
     conversation_id: &str,
     content: &str,
     ids: &[String],
+) -> AppResult<Message> {
+    insert_user_request(db, conversation_id, content, ids, &[], false)
+}
+
+pub fn insert_user_request(
+    db: &Db,
+    conversation_id: &str,
+    content: &str,
+    ids: &[String],
+    modes: &[crate::generation::RequestMode],
+    study_response: bool,
 ) -> AppResult<Message> {
     if content.trim().is_empty() && ids.is_empty() {
         return Err("Message is empty".into());
@@ -131,6 +152,7 @@ pub fn insert_user_message(
     let id = new_id();
     tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at) VALUES (?1,?2,'user',?3,'complete',?4)", params![id,conversation_id,content,now()]).map_err(|e| e.to_string())?;
     crate::attachments::link(&tx, &id, ids)?;
+    super::surfaces::save_modes(&tx, &id, modes, study_response)?;
     tx.execute(
         "UPDATE conversations SET updated_at=?2 WHERE id=?1",
         params![conversation_id, now()],
@@ -145,6 +167,8 @@ pub fn insert_user_message(
         .map_err(|e| e.to_string())?;
     message.attachments =
         crate::attachments::message_attachments(&tx, &id).map_err(|e| e.to_string())?;
+    message.request_modes = modes.to_vec();
+    message.study_response = study_response;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(message)
 }
@@ -178,7 +202,7 @@ pub struct MessagePageInput {
     pub limit: Option<u32>,
 }
 
-/// Seven SELECTs for a non-empty selection, for full provider history, one result,
+/// Nine SELECTs for a non-empty selection, for full provider history, one result,
 /// or a UI window. Reuse the bounded ID subquery for each relation, avoiding
 /// parameter limits and join multiplication. SQL fragments are internal only.
 fn load_selection(
@@ -312,6 +336,35 @@ fn load_selection(
     })? {
         let (key, run) = row?;
         messages[indices[&key]].tool_runs.push(run);
+    }
+    let mut stmt = c.prepare(&format!("SELECT message_id,mode,activity_response FROM message_request_modes WHERE message_id IN ({selected}) ORDER BY message_id,mode"))?;
+    for row in stmt.query_map(bindings, |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, bool>(2)?,
+        ))
+    })? {
+        let (key, mode, activity) = row?;
+        if let Some(mode) = match mode.as_str() {
+            "study" => Some(crate::generation::RequestMode::Study),
+            "visual" => Some(crate::generation::RequestMode::Visual),
+            _ => None,
+        } {
+            messages[indices[&key]].request_modes.push(mode);
+            messages[indices[&key]].study_response |=
+                activity && mode == crate::generation::RequestMode::Study;
+        }
+    }
+    let mut stmt = c.prepare(&format!("SELECT {} FROM message_surfaces WHERE message_id IN ({selected}) ORDER BY message_id,sequence",super::surfaces::COLUMNS))?;
+    for row in stmt.query_map(bindings, super::surfaces::row)? {
+        let surface = row?;
+        // The tool loop's total call bound also bounds rendered surfaces. Keep
+        // corrupted/imported rows from expanding a history page without bound.
+        let items = &mut messages[indices[&surface.message_id]].surfaces;
+        if items.len() < 8 {
+            items.push(surface);
+        }
     }
     page.messages = messages;
     Ok(page)

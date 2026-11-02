@@ -23,7 +23,10 @@
     | 'retry'
     | 'sidebar'
     | 'send'
-    | 'stop';
+    | 'stop'
+    | 'book'
+    | 'chart'
+    | 'check';
   export let size = 18;
   const paths: Record<typeof name, string[]> = {
     search: ['M21 21l-4.5-4.5', 'M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0'],
@@ -58,6 +61,9 @@
     sidebar: ['M3 4h18v16H3ZM9 4v16'],
     send: ['M12 20V4M5 11l7-7 7 7'],
     stop: ['M5 5h14v14H5Z'],
+    book: ['M12 5v15', 'M3 4h4a7 7 0 0 1 5 2 7 7 0 0 1 5-2h4v15h-4a7 7 0 0 0-5 2 7 7 0 0 0-5-2H3Z'],
+    chart: ['M4 4v16h16', 'M8 15l4-5 4 3 4-7'],
+    check: ['M5 12l4 4L19 6'],
   };
 </script>
 

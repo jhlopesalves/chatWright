@@ -10,7 +10,9 @@ mod messages;
 mod models;
 mod search;
 mod settings;
+pub(crate) mod surfaces;
 mod tool_runs;
+pub use surfaces::{create_surface, validate_activity_source, MessageSurface};
 mod usage;
 pub use tool_runs::{request_tool_run, update_tool_run};
 
@@ -22,18 +24,21 @@ pub use assistants::{
     save_assistant, Assistant, AssistantInput,
 };
 pub use connection::{new_id, now, open, valid_provider, with_db, AppResult, Db};
+pub use conversations::start_chat_with_request;
 pub use conversations::{
     branch_conversation, branch_with_edited_user_message, delete_conversation, get_conversation,
-    list_conversations, start_chat_with_attachments, update_conversation, Conversation,
-    ConversationPatch, StartChatInput, StartedChat,
+    list_conversations, update_conversation, Conversation, ConversationPatch, StartChatInput,
+    StartedChat,
 };
 #[cfg(test)]
-pub use conversations::{create_conversation, start_chat};
+pub use conversations::{create_conversation, start_chat, start_chat_with_attachments};
 pub use folders::{delete_folder, list_folders, save_folder, Folder};
+#[cfg(test)]
+pub use messages::insert_user_message;
+pub use messages::insert_user_request;
 pub use messages::{
-    draft_message, finish_message, generation_result, insert_message, insert_user_message,
-    list_messages, message_page, GenerationResult, HistoryInput, Message, MessageOutcome,
-    MessagePage, MessagePageInput,
+    draft_message, finish_message, generation_result, insert_message, list_messages, message_page,
+    GenerationResult, HistoryInput, Message, MessageOutcome, MessagePage, MessagePageInput,
 };
 pub use models::{list_models, replace_models, Model};
 pub use search::{search_conversations, SearchResult};

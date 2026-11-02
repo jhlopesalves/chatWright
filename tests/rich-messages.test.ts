@@ -202,13 +202,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('attachment button initiates the file picker; TXT, PDF and image previews appear and remove before send', async () => {
+test('existing attachment picker opens and preserves TXT, PDF and image previews and removal', async () => {
   const u = user();
   let files = [];
   const onChange = vi.fn();
   const view = render(AttachmentPicker, { onChange, onError: vi.fn() });
   const click = vi.spyOn(fileInput(), 'click');
-  await u.click(screen.getByRole('button', { name: 'Attach files' }));
+  view.component.chooseFiles();
   expect(click).toHaveBeenCalledOnce();
   await u.upload(fileInput(), [
     new File(['Exact'], 'notes.txt', { type: 'text/plain' }),

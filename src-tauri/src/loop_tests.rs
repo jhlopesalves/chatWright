@@ -18,7 +18,7 @@ use std::{
 use tokio::sync::watch;
 struct Fixture {
     root: std::path::PathBuf,
-    db: db::Db,
+    db: Arc<db::Db>,
     chat: db::Conversation,
     message: db::Message,
 }
@@ -39,7 +39,7 @@ impl Fixture {
         .unwrap();
         Self {
             root,
-            db: database,
+            db: Arc::new(database),
             chat,
             message,
         }
@@ -48,6 +48,7 @@ impl Fixture {
         ToolContext {
             conversation_id: self.chat.id.clone(),
             message_id: self.message.id.clone(),
+            run_id: None,
             permitted_attachment_ids: vec![],
             cancel,
         }
@@ -844,5 +845,81 @@ async fn malformed_tool_streams_cannot_publish_intermediate_text_or_execute() {
             );
         }
         assert_eq!(thread.join().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn production_surfaces_across_sse_iterations_are_bounded_and_keep_intermediate_text_hidden() {
+    for openai in [true, false] {
+        let f = Fixture::new();
+        let registry = crate::surface_tools::registry(f.db.clone())
+            .unwrap()
+            .select(
+                &crate::generation::RequestPolicy {
+                    study: true,
+                    visual: true,
+                }
+                .tools(),
+            )
+            .unwrap();
+        let spec = |kind: &str| json!({"type":kind,"title":"Observations","description":null,"xLabel":null,"series":[{"label":"Count","valueFormat":"raw"}],"data":[{"x":1,"values":[2]}]});
+        let activity = json!({"kind":"question","title":"Recall","prompt":"What changed?","answerType":"short_text","hints":[]});
+        let calls = [
+            ("render_chart", spec("bar")),
+            ("present_learning_activity", activity),
+            ("render_chart", spec("line")),
+            ("render_chart", spec("scatter")),
+            ("render_chart", spec("pie")),
+        ];
+        let mut streams = Vec::new();
+        for (index, (name, value)) in calls.iter().enumerate() {
+            let raw = json!({"spec":value}).to_string();
+            streams.push(if openai {vec![json!({"type":"response.output_text.delta","delta":"Hidden internal preamble"}),json!({"type":"response.completed","response":{"id":format!("r{index}"),"status":"completed","model":"gpt-4o","output":[{"type":"function_call","id":format!("fc{index}"),"call_id":format!("call{index}"),"name":name,"arguments":raw}]}})]}else{vec![json!({"id":format!("r{index}"),"model":"fixture","choices":[{"delta":{"content":"Hidden internal preamble","tool_calls":[{"index":0,"id":format!("call{index}"),"type":"function","function":{"name":name,"arguments":raw}}]}}]})]});
+        }
+        streams.push(if openai {vec![json!({"type":"response.output_text.delta","delta":"Visible explanation"}),json!({"type":"response.completed","response":{"id":"final","status":"completed","model":"gpt-4o","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Visible explanation"}]}]}})]}else{vec![json!({"id":"final","model":"fixture","choices":[{"delta":{"content":"Visible explanation"}}]})]});
+        let (base, thread) = server(streams, openai);
+        let mut body = if openai {
+            json!({"model":"gpt-4o","input":[],"stream":true,"store":false})
+        } else {
+            json!({"model":"fixture","messages":[],"stream":true})
+        };
+        if openai {
+            providers::openai::add_local_tools(&mut body, &registry.definitions());
+        } else {
+            providers::openrouter::add_local_tools(&mut body, &registry.definitions());
+        }
+        let mut session = providers::HttpSession {
+            client: reqwest::Client::new(),
+            key: "offline".into(),
+            provider_id: if openai { "openai" } else { "openrouter" }.into(),
+            body,
+            context_limit: Some(100_000),
+            base: Some(base),
+        };
+        let (_tx, rx) = watch::channel(false);
+        let mut visible = String::new();
+        let done = orchestration::run(
+            &mut session,
+            &registry,
+            &f.db,
+            f.context(rx),
+            if openai { "openai" } else { "openrouter" },
+            None,
+            &mut |d| visible.push_str(&d),
+            &mut |_| {},
+        )
+        .await;
+        assert!(
+            done.completion.error.is_none(),
+            "{:?}",
+            done.completion.error
+        );
+        assert_eq!(visible, "Visible explanation");
+        let messages = db::list_messages(&f.db, &f.chat.id).unwrap();
+        assert_eq!(messages[0].surfaces.len(), 4);
+        assert_eq!(messages[0].tool_runs[4].status, ToolRunStatus::Failed);
+        let requests = thread.join().unwrap();
+        assert_eq!(requests.len(), 6);
+        assert!(requests[5].to_string().contains("at most three"));
     }
 }

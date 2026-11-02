@@ -41,7 +41,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
         let start = std::time::Instant::now();
         let batched = list_messages(&database, &chat.id).unwrap();
         let batch_time = start.elapsed();
-        assert_eq!(SELECTS.load(Ordering::SeqCst), 7);
+        assert_eq!(SELECTS.load(Ordering::SeqCst), 9);
         SELECTS.store(0, Ordering::SeqCst);
         let start = std::time::Instant::now();
         let legacy=with_db(&database, |c| {
@@ -66,7 +66,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
         }).unwrap();
         SELECTS.store(0, Ordering::SeqCst);
         let with_tools = message_page(&database, &chat.id, MessagePageInput::default()).unwrap();
-        assert_eq!(SELECTS.load(Ordering::SeqCst), 7);
+        assert_eq!(SELECTS.load(Ordering::SeqCst), 9);
         assert_eq!(
             with_tools.messages.last().unwrap().tool_runs[0].result,
             Some(json!({"echo":"exact"}))
@@ -77,7 +77,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
         })
         .unwrap();
 
-        eprintln!("hydration {size} messages: {old_count} -> 7 SELECTs; legacy {legacy_time:?}; batched {batch_time:?}");
+        eprintln!("hydration {size} messages: {old_count} -> 9 SELECTs; legacy {legacy_time:?}; batched {batch_time:?}");
         database
             .lock()
             .unwrap()
@@ -96,7 +96,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
         let start = std::time::Instant::now();
         let mut page = message_page(&database, &chat.id, MessagePageInput::default()).unwrap();
         let page_time = start.elapsed();
-        assert_eq!(SELECTS.load(Ordering::SeqCst), 7);
+        assert_eq!(SELECTS.load(Ordering::SeqCst), 9);
         assert_eq!(page.messages.len(), size.min(120));
         assert!(!page.has_more_after);
         assert_eq!(page.has_more_before, size > 120);
@@ -113,7 +113,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
                 },
             )
             .unwrap();
-            assert_eq!(SELECTS.load(Ordering::SeqCst), 7);
+            assert_eq!(SELECTS.load(Ordering::SeqCst), 9);
             assert!(page.has_more_after);
             let mut previous = page.messages.clone();
             previous.extend(restored);
@@ -132,7 +132,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
             size
         );
         eprintln!(
-            "latest page {size} messages: {} mounted; 7 SELECTs; {page_time:?}",
+            "latest page {size} messages: {} mounted; 9 SELECTs; {page_time:?}",
             size.min(120)
         );
         if size == 1000 {
@@ -152,7 +152,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
                 start.elapsed(),
                 target.messages.len()
             );
-            assert_eq!(SELECTS.load(Ordering::SeqCst), 7);
+            assert_eq!(SELECTS.load(Ordering::SeqCst), 9);
             assert_eq!(target.messages.len(), 120);
             assert_eq!(target.messages[59].id, "m-700");
             assert_eq!(target.messages[0].id, "m-641");

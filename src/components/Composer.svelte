@@ -5,6 +5,18 @@
   import type { SendPhase } from '../lib/generation';
   import AttachmentPicker from './AttachmentPicker.svelte';
   import Icon from './Icon.svelte';
+  import CapabilityLauncher from './CapabilityLauncher.svelte';
+  import type { Model, RequestMode, WebMode } from '../lib/types';
+  export let modes: RequestMode[] = [];
+  export let webMode: WebMode = 'off';
+  export let model: Model | undefined = undefined;
+  export let onModesChange: (modes: RequestMode[]) => void = () => {};
+  export let onWebChange: (mode: WebMode) => void = () => {};
+  let attachmentPicker: AttachmentPicker;
+  function changeModes(next: RequestMode[]) {
+    modes = next;
+    onModesChange(next);
+  }
   export let value = '';
   export let attachments: DraftAttachment[] = [];
   export let conversationId: string;
@@ -115,6 +127,7 @@
   {#if dragDepth > 0}<p class="drop-hint">Drop files to attach</p>{/if}
   <div class="composer">
     <AttachmentPicker
+      bind:this={attachmentPicker}
       {attachments}
       disabled={preparing}
       onChange={(files) => {
@@ -123,7 +136,6 @@
       }}
       {onError}
     />
-    {#if $$slots.tools}<div class="composer-tools"><slot name="tools" /></div>{/if}
     <textarea
       bind:this={textarea}
       bind:value
@@ -137,17 +149,55 @@
       onpaste={paste}
       oncompositionstart={() => (composing = true)}
       oncompositionend={() => (composing = false)}></textarea>
-    {#if phase === 'generating'}<button class="stop send-button" type="button" onclick={onStop}
-        ><Icon name="stop" />Stop</button
-      >
-    {:else}<button
-        class="primary send-button"
-        type="button"
-        aria-label="Send"
-        title="Send message (Enter)"
-        disabled={busy || blocked || (!value.trim() && !attachments.length)}
-        onclick={onSend}><Icon name="send" /><span class="send-label">Send</span></button
-      >{/if}
+    <div class="composer-toolbar">
+      <div class="composer-selections">
+        <CapabilityLauncher
+          {modes}
+          {webMode}
+          {model}
+          disabled={preparing}
+          capabilitiesDisabled={busy}
+          onFiles={() => attachmentPicker.chooseFiles()}
+          onModesChange={changeModes}
+          {onWebChange}
+        />
+        {#each modes as mode (mode)}<button
+            class="composer-chip"
+            type="button"
+            disabled={busy}
+            aria-label={`Remove ${mode === 'study' ? 'Study' : 'Visual'} mode`}
+            title={`Remove ${mode === 'study' ? 'Study' : 'Visual'} mode`}
+            onclick={() => changeModes(modes.filter((m) => m !== mode))}
+            ><span class="chip-symbol"
+              ><Icon name={mode === 'study' ? 'book' : 'chart'} size={15} /></span
+            ><span>{mode === 'study' ? 'Study' : 'Visual'}</span><span class="chip-remove"
+              ><Icon name="close" size={11} /></span
+            ></button
+          >{/each}
+        {#if webMode === 'auto'}<button
+            class="composer-chip"
+            type="button"
+            disabled={busy}
+            aria-label="Remove Web"
+            title="Remove Web"
+            onclick={() => onWebChange('off')}
+            ><span class="chip-symbol"><Icon name="globe" size={15} /></span><span>Web</span><span
+              class="chip-remove"><Icon name="close" size={11} /></span
+            ></button
+          >{/if}
+      </div>
+      {#if phase === 'generating'}<button class="stop send-button" type="button" onclick={onStop}
+          ><Icon name="stop" />Stop</button
+        >
+      {:else}<button
+          class="primary send-button"
+          type="button"
+          aria-label="Send"
+          title="Send message (Enter)"
+          disabled={busy || blocked || (!value.trim() && !attachments.length)}
+          onclick={onSend}><Icon name="send" /><span class="send-label">Send</span></button
+        >{/if}
+    </div>
   </div>
   <small id="composer-keyboard-hint" class="sr-only"
     >Enter to send · Shift+Enter for a new line</small

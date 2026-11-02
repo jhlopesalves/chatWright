@@ -366,6 +366,7 @@
   min-width: var(--icon-control-size);
   min-height: var(--icon-control-size);
   padding: var(--space-2);
+  border-radius: 50%;
 }
 .subtle {
   font-size: var(--text-meta);
@@ -461,6 +462,8 @@
   background: var(--color-accent);
   border-color: var(--color-accent);
   color: var(--color-on-accent);
+  box-shadow: var(--shadow-control);
+  font-weight: var(--weight-semibold);
 }
 .primary:hover:not(:disabled),
 .danger-button:hover:not(:disabled) {
@@ -643,11 +646,11 @@
 }
 .composer {
   background: var(--color-surface);
-  border: 1px solid var(--color-border-structural);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-composer);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
   padding: var(--space-2);
   border-radius: var(--radius-composer);
 }
@@ -656,7 +659,7 @@
   outline-offset: 2px;
 }
 .composer textarea {
-  grid-column: 2;
+  grid-column: 1;
   font-size: var(--chat-font-size);
   border: 0;
   outline: none;
@@ -664,39 +667,19 @@
   resize: none;
   background: none;
   min-width: 0;
-  min-height: 40px;
+  min-height: 28px;
   max-height: min(240px, 30dvh);
-  padding: var(--space-2) 0;
+  padding: 2px var(--space-2);
   overflow-y: hidden;
 }
 .composer .send-button {
-  grid-column: 3;
   align-self: end;
-  min-height: 40px;
+  min-height: 36px;
+  height: 36px;
+  padding-block: var(--space-1);
 }
 .attachment-file-input {
   display: none;
-}
-.composer .attach-button {
-  grid-column: 1;
-  width: 40px;
-  height: 40px;
-}
-.composer:has(.composer-tools) {
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-}
-.composer-tools {
-  grid-column: 2;
-  display: flex;
-  align-items: center;
-  align-self: end;
-  height: 40px;
-}
-.composer:has(.composer-tools) textarea {
-  grid-column: 3;
-}
-.composer:has(.composer-tools) .send-button {
-  grid-column: 4;
 }
 .draft-attachments {
   grid-column: 1 / -1;
@@ -717,17 +700,6 @@
 }
 .attachment-remove {
   align-self: flex-start;
-}
-.web-control {
-  margin: 0;
-  min-height: 32px;
-  height: 32px;
-  color: var(--color-text-tertiary);
-}
-.web-control.web-auto {
-  width: auto;
-  color: var(--color-accent);
-  font-size: var(--text-meta);
 }
 .message-web-meta {
   display: flex;

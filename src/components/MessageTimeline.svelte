@@ -29,6 +29,8 @@
   export let onLatest: () => Promise<void> = async () => {};
   export let onBranch: (message: Message) => void;
   export let onRetry: () => void;
+  export let onActivityAnswer: (id: string, content: string) => Promise<boolean> = async () =>
+    false;
   export let onRegenerate: (prompt: Message) => void = () => {};
   export let onEdit: (message: Message, content: string) => Promise<void> = async () => {};
   let editingId: string | null = null;
@@ -265,6 +267,8 @@
           {message}
           {models}
           {onArtifact}
+          {onActivityAnswer}
+          activityDisabled={sending || branching || loading || pending}
           streaming={sending && message.status === 'partial' && index === messages.length - 1}
           onBranch={() => onBranch(message)}
           branchDisabled={sending || branching}

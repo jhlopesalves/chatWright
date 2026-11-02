@@ -137,11 +137,22 @@ pub fn start_chat(db: &Db, input: StartChatInput, content: &str) -> AppResult<St
     start_chat_with_attachments(db, input, content, &[])
 }
 
+#[cfg(test)]
 pub fn start_chat_with_attachments(
     db: &Db,
     input: StartChatInput,
     content: &str,
     attachment_ids: &[String],
+) -> AppResult<StartedChat> {
+    start_chat_with_request(db, input, content, attachment_ids, &[])
+}
+
+pub fn start_chat_with_request(
+    db: &Db,
+    input: StartChatInput,
+    content: &str,
+    attachment_ids: &[String],
+    modes: &[crate::generation::RequestMode],
 ) -> AppResult<StartedChat> {
     if content.trim().is_empty() && attachment_ids.is_empty() {
         return Err("Message is empty".into());
@@ -184,6 +195,7 @@ pub fn start_chat_with_attachments(
         )
         .map_err(|e| e.to_string())?;
     crate::attachments::link(&transaction, &user_id, attachment_ids)?;
+    super::surfaces::save_modes(&transaction, &user_id, modes, false)?;
     let conversation = transaction
         .query_row(
             &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
@@ -200,6 +212,7 @@ pub fn start_chat_with_attachments(
         .map_err(|e| e.to_string())?;
     user.attachments = crate::attachments::message_attachments(&transaction, &user_id)
         .map_err(|e| e.to_string())?;
+    user.request_modes = modes.to_vec();
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(StartedChat { conversation, user })
 }
@@ -355,6 +368,7 @@ fn branch_prefix(
         tx.execute("INSERT INTO message_attachments(message_id,attachment_id,position) SELECT ?1,attachment_id,position FROM message_attachments WHERE message_id=?2", params![copied_id,message.id]).map_err(|e| e.to_string())?;
         super::tool_runs::copy(&tx, &message.id, &copied_id, &message.tool_runs)
             .map_err(|e| e.to_string())?;
+        super::surfaces::copy(&tx, &message.id, &copied_id).map_err(|e| e.to_string())?;
         if let Some(mut web) = message.web.clone() {
             // The visible provenance is copied; the request was already charged
             // to its original message. Copied history never creates consumption.
@@ -378,6 +392,7 @@ fn branch_prefix(
             params![edited_id, message_id],
         )
         .map_err(|e| e.to_string())?;
+        super::surfaces::copy(&tx, message_id, &edited_id).map_err(|e| e.to_string())?;
     }
     let branch = tx
         .query_row(

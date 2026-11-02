@@ -12,6 +12,9 @@
   export let onChange: (attachments: DraftAttachment[]) => void;
   export let onError: (error: string) => void;
   let picker: HTMLInputElement;
+  export function chooseFiles() {
+    if (!disabled) picker.click();
+  }
   function selected(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     try {
@@ -65,11 +68,3 @@
     {/each}
   </div>
 {/if}
-<button
-  class="icon-button attach-button"
-  type="button"
-  aria-label="Attach files"
-  title="Attach files · paste images with Ctrl/Cmd+V"
-  {disabled}
-  onclick={() => picker.click()}><Icon name="paperclip" /></button
->

@@ -29,6 +29,7 @@ export const webModel: Model = {
   responsesCompatible: null,
   fetchedAt: '2026-10-04',
   metadata: {
+    tools: { supportsFunctions: true },
     inputModalities: ['text', 'image', 'file'],
     web: {
       supportsTools: true,

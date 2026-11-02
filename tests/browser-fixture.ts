@@ -18,6 +18,8 @@ import type {
 import 'katex/dist/katex.min.css';
 import '../src/style.css';
 import pdfUrl from './fixtures/preview.pdf?url';
+import { surfaceFixtures } from './surface-fixtures';
+import type { RequestMode } from '../src/lib/types';
 const began = performance.now();
 markStartup('modules-ready');
 const query = new URLSearchParams(location.search);
@@ -25,6 +27,7 @@ const count = Number(query.get('count') ?? 20);
 const rich = query.get('rich') === 'true';
 const batchA = query.get('batch') === 'a';
 const batchB = query.get('batch') === 'b';
+const batchC = query.get('batch') === 'c';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
@@ -294,6 +297,31 @@ if (mixed && fixture.length) {
     },
   });
 }
+if (batchC) {
+  fixture.splice(
+    0,
+    fixture.length,
+    ...surfaceFixtures.flatMap((surface, index) => [
+      {
+        ...webMessage,
+        id: `surface-prompt-${index}`,
+        role: 'user' as const,
+        content: index === 0 ? 'Explain with native visuals and a checkpoint.' : 'Continue.',
+        requestModes: ['study', 'visual'] as RequestMode[],
+        attachments: [],
+        web: null,
+      },
+      {
+        ...webMessage,
+        id: surface.messageId,
+        content: 'The structured response below uses the supplied data.',
+        surfaces: [surface],
+        attachments: [],
+        web: null,
+      },
+    ]),
+  );
+}
 const histories = new Map<string, Message[]>([
   [webConversation.id, fixture],
   ['other', []],
@@ -435,7 +463,12 @@ const updates = {
     return stored;
   },
   discardAttachments: async () => {},
-  startChat: async (input: Partial<Conversation>, content: string) => {
+  startChat: async (
+    input: Partial<Conversation>,
+    content: string,
+    _attachmentIds: string[] = [],
+    requestModes: RequestMode[] = [],
+  ) => {
     const conversation = {
       ...webConversation,
       ...input,
@@ -448,13 +481,21 @@ const updates = {
       conversationId: conversation.id,
       role: 'user' as const,
       content,
+      requestModes,
       web: null,
     };
     conversations.unshift(conversation);
     histories.set(conversation.id, [user]);
     return { conversation, user };
   },
-  send: async (id: string, content: string, retry = false, attachmentIds: string[] = []) => {
+  send: async (
+    id: string,
+    content: string,
+    retry = false,
+    attachmentIds: string[] = [],
+    requestModes: RequestMode[] = [],
+    activitySurfaceId?: string,
+  ) => {
     const user = retry
       ? null
       : {
@@ -463,6 +504,8 @@ const updates = {
           conversationId: id,
           role: 'user' as const,
           content,
+          requestModes,
+          studyResponse: !!activitySurfaceId,
           attachments: attachmentIds.map((id) => attachments.find((a) => a.id === id)!),
           web: null,
         };

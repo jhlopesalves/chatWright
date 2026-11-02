@@ -100,7 +100,8 @@ def main() -> None:
                     composer_width = page.locator(".composer").bounding_box()["width"]
                     assert writing_width >= composer_width - 24
                 assert page.locator(".chat-header .web-control").count() == 0
-                assert page.locator(".composer .web-control").count() == 1
+                assert page.locator(".composer .web-control").count() == 0
+                assert page.get_by_role("button", name="Add files or choose a mode", exact=True).count() == 1
                 assert page.locator(".message-foot-route").count() == 0
                 expect(page.get_by_role("region", name="Request details")).to_have_count(0)
                 quote = page.locator("blockquote").first

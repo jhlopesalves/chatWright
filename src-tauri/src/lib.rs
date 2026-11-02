@@ -1,6 +1,8 @@
 //! Native application startup and command registration.
 
 mod attachments;
+#[cfg(test)]
+mod batch_c_tests;
 mod commands;
 mod cost;
 mod db;
@@ -11,6 +13,8 @@ mod loop_tests;
 mod orchestration;
 mod providers;
 mod state;
+mod surface_tools;
+mod surfaces;
 mod tools;
 mod web;
 
@@ -25,15 +29,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let database = db::open(&dir.join("personal-chat.sqlite3"))?;
+            let database = Arc::new(db::open(&dir.join("personal-chat.sqlite3"))?);
             let attachments = attachments::Store::new(dir.join("attachments"))?;
             attachments.startup_cleanup(&database)?;
             let client = reqwest::Client::builder().build()?;
             app.manage(AppState {
-                tools: std::sync::Arc::new(
-                    crate::tools::ToolRegistry::new(vec![]).expect("valid empty tool registry"),
-                ),
-                db: Arc::new(database),
+                tools: Arc::new(crate::surface_tools::registry(database.clone())?),
+                db: database,
                 attachments,
                 client,
                 generations: Arc::new(Mutex::new(Generations::default())),

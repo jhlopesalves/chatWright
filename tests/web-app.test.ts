@@ -97,7 +97,7 @@ afterEach(() => cleanup());
 
 async function openApp() {
   render(App);
-  await screen.findByRole('button', { name: 'Web: Auto', exact: true });
+  await screen.findByRole('button', { name: 'Remove Web', exact: true });
   return userEvent.setup({ applyAccept: false });
 }
 
@@ -119,14 +119,14 @@ async function emitStream(event: Partial<StreamEvent>) {
 
 test('saved web mode loads, patches independently of sending and survives navigation', async () => {
   const u = await openApp();
-  await u.click(screen.getByRole('button', { name: 'Web: Auto' }));
+  await u.click(screen.getByRole('button', { name: 'Remove Web' }));
   await waitFor(() =>
     expect(api.updateConversation).toHaveBeenCalledWith(webConversation.id, { webMode: 'off' }),
   );
   await u.click(screen.getByRole('button', { name: 'Ordinary chat', exact: true }));
-  expect(screen.getByRole('button', { name: 'Web: Off' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add files or choose a mode' })).toBeTruthy();
   await u.click(screen.getByRole('button', { name: 'Web research', exact: true }));
-  expect(screen.getByRole('button', { name: 'Web: Off' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add files or choose a mode' })).toBeTruthy();
   expect(api.startChat).not.toHaveBeenCalled();
   expect(api.send).not.toHaveBeenCalled();
 });
@@ -134,7 +134,8 @@ test('saved web mode loads, patches independently of sending and survives naviga
 test('a lazy new chat persists its selected Auto mode only on first Send', async () => {
   const u = await openApp();
   await u.click(screen.getByRole('button', { name: /New chat/ }));
-  await u.click(screen.getByRole('button', { name: 'Web: Off' }));
+  await u.click(screen.getByRole('button', { name: 'Add files or choose a mode' }));
+  await u.click(screen.getByRole('menuitemcheckbox', { name: /^Web/ }));
   expect(api.updateConversation).not.toHaveBeenCalled();
   expect(api.startChat).not.toHaveBeenCalled();
   expect(api.send).not.toHaveBeenCalled();
@@ -165,7 +166,7 @@ test('choosing an incompatible model keeps Auto visible and blocks Send until ex
   await u.click(screen.getByRole('button', { name: /Choose model: Web model/ }));
   await u.click(screen.getByRole('button', { name: /^Text model.*OpenRouter/ }));
   await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Continue');
-  expect(screen.getByRole('button', { name: 'Web: Auto' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Remove Web' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
     'disabled',
     true,
@@ -177,7 +178,7 @@ test('choosing an incompatible model keeps Auto visible and blocks Send until ex
     modelId: incompatibleWebModel.id,
     generationSettings: {},
   });
-  await u.click(screen.getByRole('button', { name: 'Web: Auto' }));
+  await u.click(screen.getByRole('button', { name: 'Remove Web' }));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
       'disabled',
@@ -253,7 +254,7 @@ test('a PDF and Auto are submitted together without changing the web setting', a
       ['pdf'],
     ),
   );
-  expect(screen.getByRole('button', { name: 'Web: Auto' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Remove Web' })).toBeTruthy();
   expect(api.updateConversation).not.toHaveBeenCalled();
 });
 
@@ -265,7 +266,7 @@ test('startup shell and local chat are usable while provider refresh remains unr
     }),
   );
   render(App);
-  await screen.findByRole('button', { name: 'Web: Auto' });
+  await screen.findByRole('button', { name: 'Remove Web' });
   expect(screen.queryByText('Opening Personal Chat…')).toBeNull();
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Message' }), 'Local draft');
   expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
@@ -277,7 +278,7 @@ test('startup shell and local chat are usable while provider refresh remains unr
 test('failed background catalogue refresh leaves cached route usable', async () => {
   vi.mocked(api.refreshModels).mockRejectedValue(new Error('Catalogue offline'));
   render(App);
-  await screen.findByRole('button', { name: 'Web: Auto' });
+  await screen.findByRole('button', { name: 'Remove Web' });
   await screen.findByText('Catalogue offline');
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Message' }), 'Still usable');
   expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
@@ -456,4 +457,113 @@ test('attachment ingestion failures remain attached to the initiating conversati
   expect(await screen.findByText('Attachment could not be read')).toBeTruthy();
   expect(screen.getByText('notes.md')).toBeTruthy();
   expect(api.send).not.toHaveBeenCalled();
+});
+
+async function selectMode(u: ReturnType<typeof userEvent.setup>, name: 'Study' | 'Visual') {
+  await u.click(screen.getByRole('button', { name: 'Add files or choose a mode' }));
+  await u.click(screen.getByRole('menuitemcheckbox', { name: new RegExp(`^${name}`) }));
+}
+test('turn modes survive a failed preflight and are consumed only once native send accepts the turn', async () => {
+  const u = await openApp();
+  await selectMode(u, 'Study');
+  await selectMode(u, 'Visual');
+  vi.mocked(api.send).mockRejectedValueOnce(new Error('Preflight refused input'));
+  await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Teach ownership');
+  await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await screen.findByText('Preflight refused input');
+  expect(screen.getByRole('button', { name: 'Remove Study mode' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Remove Visual mode' })).toBeTruthy();
+  await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Remove Study mode' })).toBeNull(),
+  );
+  expect(screen.queryByRole('button', { name: 'Remove Visual mode' })).toBeNull();
+  expect(api.send).toHaveBeenLastCalledWith(
+    webConversation.id,
+    'Teach ownership',
+    false,
+    [],
+    ['study', 'visual'],
+  );
+  expect(screen.getByRole('button', { name: 'Remove Web' })).toBeTruthy();
+});
+test('attachment ingestion failure preserves selected request modes', async () => {
+  const u = await openApp();
+  await selectMode(u, 'Study');
+  vi.mocked(api.ingestAttachment).mockRejectedValueOnce(new Error('Upload failed'));
+  await u.upload(
+    screen.getByLabelText('Choose attachments'),
+    new File(['source'], 'note.txt', { type: 'text/plain' }),
+  );
+  await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await screen.findByText('Upload failed');
+  expect(screen.getByRole('button', { name: 'Remove Study mode' })).toBeTruthy();
+  expect(api.send).not.toHaveBeenCalled();
+});
+test('accepted pending turn consumes its modes even when subsequent provider setup fails', async () => {
+  const u = await openApp();
+  await u.click(screen.getByRole('button', { name: /New chat/ }));
+  await selectMode(u, 'Study');
+  const created = { ...offConversation, id: 'created-study', title: 'Study' };
+  vi.mocked(api.startChat).mockResolvedValue({
+    conversation: created,
+    user: { ...userMessage(created.id), requestModes: ['study'] },
+  });
+  vi.mocked(api.send).mockRejectedValueOnce(new Error('Provider unavailable'));
+  await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Explain');
+  await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await screen.findByText('Provider unavailable');
+  expect(screen.queryByRole('button', { name: 'Remove Study mode' })).toBeNull();
+  expect(api.startChat).toHaveBeenCalledWith(expect.anything(), 'Explain', [], ['study']);
+});
+test('activity answers use the ordinary visible send pipeline with Study only and preserve the composer draft', async () => {
+  storedHistory.mockResolvedValue([
+    {
+      ...webMessage,
+      id: 'learning-message',
+      conversationId: webConversation.id,
+      content: 'Try this checkpoint.',
+      surfaces: [
+        {
+          id: 'learning-surface',
+          messageId: 'learning-message',
+          sequence: 0,
+          createdAt: '2026-11-02',
+          kind: 'learning_activity',
+          payload: {
+            kind: 'checkpoint',
+            title: 'Ownership',
+            prompt: 'Who owns the value?',
+            answerType: 'short_text',
+            hints: ['Follow the move.'],
+          },
+        },
+      ],
+    },
+  ]);
+  const u = await openApp();
+  await selectMode(u, 'Visual');
+  await u.type(
+    screen.getByRole('textbox', { name: 'Message', exact: true }),
+    'Keep this unsent draft',
+  );
+  await u.type(screen.getByRole('textbox', { name: 'Your answer' }), 'process');
+  await u.click(screen.getByRole('button', { name: 'Submit answer' }));
+  await waitFor(() =>
+    expect(api.send).toHaveBeenCalledWith(
+      webConversation.id,
+      'Answer to “Ownership”:\n\nprocess',
+      false,
+      [],
+      ['study'],
+      'learning-surface',
+    ),
+  );
+  expect(screen.getByRole('textbox', { name: 'Message', exact: true })).toHaveProperty(
+    'value',
+    'Keep this unsent draft',
+  );
+  expect(screen.getByRole('button', { name: 'Remove Visual mode' })).toBeTruthy();
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Answer sent' })).toHaveProperty('disabled', true);
 });

@@ -1,8 +1,8 @@
 import { listen } from '@tauri-apps/api/event';
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { appendStreamDelta, type StreamState } from './stream-state';
 import type { StreamEvent } from './types';
-import type { Attachment, Conversation } from './types';
+import type { Attachment, Conversation, RequestMode } from './types';
 import { api, errorText } from './api';
 import type { DraftAttachment } from './attachments';
 import type { createConversationSession } from './conversation-session';
@@ -72,14 +72,20 @@ export function createGenerationController(
         files: DraftAttachment[];
         retry: boolean;
         pending?: Conversation;
+        modes?: RequestMode[];
+        activitySurfaceId?: string;
       },
       hooks: {
         session: ReturnType<typeof createConversationSession>;
         consumeDraft: (id: string, files: DraftAttachment[], text: string) => void;
         onError: (error: string, id: string) => void;
         onRoute: (conversation: Conversation) => void;
+        onAccepted?: () => void;
       },
     ) {
+      const existing = get(phases).get(input.id);
+      if (disposed || deleted.has(input.id) || (existing && !['idle', 'error'].includes(existing)))
+        return false;
       let id = input.id;
       const draftId = id;
       let started = false;
@@ -109,24 +115,33 @@ export function createGenerationController(
             },
             input.content,
             attachmentIds,
+            ...(input.modes?.length ? [input.modes] : []),
           );
           started = true;
           committed = true;
           hooks.consumeDraft(draftId, input.files, input.sentText);
+          hooks.onAccepted?.();
           hooks.session.promote(draftId, result);
           phase(id, 'idle');
           id = result.conversation.id;
           phase(id, 'sending');
           hooks.onRoute(result.conversation);
         }
-        const result = await api.send(
+        const modes = input.retry || started ? [] : (input.modes ?? []);
+        const args = [
           id,
           input.content,
           input.retry || started,
           started ? [] : attachmentIds,
-        );
+        ] as const;
+        const result = await (input.activitySurfaceId
+          ? api.send(...args, modes, input.activitySurfaceId)
+          : modes.length
+            ? api.send(...args, modes)
+            : api.send(...args));
         committed = true;
         if (!input.retry && !started) hooks.consumeDraft(draftId, input.files, input.sentText);
+        if (!input.retry && !started) hooks.onAccepted?.();
         hooks.session.sent(id, result);
         if (!completed.has(result.assistant.id)) phase(id, 'generating');
         await hooks.session.refresh();
@@ -152,6 +167,7 @@ export function createGenerationController(
             .discardAttachments(ingested.map((a) => a.id))
             .catch((error) => console.error('Attachment cleanup failed', error));
       }
+      return committed;
     },
     async start() {
       const stop = await listen<StreamEvent>('chat-stream', receive);

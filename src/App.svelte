@@ -17,6 +17,7 @@
     UsageSummary,
     OpenrouterSearchEngine,
     WebToolLimit,
+    RequestMode,
   } from './lib/types';
   import { providerName } from './lib/types';
   import { createConversationSession } from './lib/conversation-session';
@@ -35,7 +36,7 @@
   import Icon from './components/Icon.svelte';
   import { createGenerationController, type SendPhase } from './lib/generation';
   import { DraftStore } from './lib/drafts';
-  import WebControl from './components/WebControl.svelte';
+  import { modeCompatibilityError } from './lib/request-modes';
   import { supportsWeb, webCompatibilityError } from './lib/web';
   import { compatibilityError, requiredAttachments, type DraftAttachment } from './lib/attachments';
   import UsagePanel from './components/UsagePanel.svelte';
@@ -106,6 +107,14 @@
   $: usageMonth = $monthlyValue;
   let draft = '';
   let draftAttachments: DraftAttachment[] = [];
+  let modeSelections = new Map<string, RequestMode[]>();
+  $: selectedModes = selectedConversationId
+    ? (modeSelections.get(selectedConversationId) ?? [])
+    : [];
+  function selectModes(modes: RequestMode[]) {
+    if (selectedConversationId)
+      modeSelections = new Map(modeSelections).set(selectedConversationId, modes);
+  }
   const draftStore = new DraftStore();
   const attachmentDrafts = draftStore.attachments;
   let branching = false;
@@ -207,6 +216,7 @@
   ];
   $: inputError = compatibilityError(selectedModel, requiredInput, currentConversation?.providerId);
   $: webError = webCompatibilityError(selectedModel, currentConversation?.webMode ?? 'off');
+  $: modeError = modeCompatibilityError(selectedModel, selectedModes);
   $: monthlyWarning =
     settings.monthlyBudget !== null &&
     usageMonth !== null &&
@@ -549,6 +559,7 @@
         draftAttachments = [];
       }
       draftStore.delete(c.id);
+      modeSelections = new Map([...modeSelections].filter(([id]) => id !== c.id));
       composerErrors.delete(c.id);
     } catch (e) {
       error = errorText(e);
@@ -657,10 +668,17 @@
   }
   async function send(retry = false) {
     if (!selectedConversationId || isSending(selectedConversationId) || branching) return;
+    const sendingId = selectedConversationId;
     const sentText = draft;
     const content = draft.trim();
     const files = retry ? [] : [...draftAttachments];
+    const modes = retry ? [] : [...selectedModes];
     if (!retry && !content && !files.length) return;
+    const modeCompatibility = modeCompatibilityError(selectedModel, modes);
+    if (modeCompatibility) {
+      setComposerError(modeCompatibility);
+      return;
+    }
     const compatibility = compatibilityError(
       selectedModel,
       [...$session.page.historyInput, ...requiredAttachments(messages, files)],
@@ -672,7 +690,9 @@
     }
     const webCompatibility = webCompatibilityError(
       selectedModel,
-      currentConversation?.webMode ?? 'off',
+      retry && [...messages].reverse().find((message) => message.role === 'user')?.studyResponse
+        ? 'off'
+        : (currentConversation?.webMode ?? 'off'),
     );
     if (webCompatibility) {
       setComposerError(webCompatibility);
@@ -686,11 +706,15 @@
         sentText,
         files,
         retry,
+        modes,
         pending: pendingConversations.find((chat) => chat.id === selectedConversationId),
       },
       {
         session,
         consumeDraft: clearSentDraft,
+        onAccepted: () => {
+          modeSelections = new Map(modeSelections).set(sendingId, []);
+        },
         onError: (value, id) => {
           setComposerError(value, id);
           if (value && selectedConversationId === id) currentWebStatus = null;
@@ -701,6 +725,42 @@
         },
       },
     );
+  }
+  async function answerActivity(surfaceId: string, content: string): Promise<boolean> {
+    if (!selectedConversationId || currentSending || messagesLoading || branching || currentPending)
+      return false;
+    const id = selectedConversationId;
+    const compatibility =
+      modeCompatibilityError(selectedModel, ['study']) ||
+      compatibilityError(
+        selectedModel,
+        [...$session.page.historyInput, ...requiredAttachments(messages)],
+        currentConversation?.providerId,
+      );
+    if (compatibility) throw new Error(compatibility);
+    let failure = '';
+    const accepted = await generation.send(
+      {
+        id,
+        content,
+        sentText: '',
+        files: [],
+        retry: false,
+        modes: ['study'],
+        activitySurfaceId: surfaceId,
+      },
+      {
+        session,
+        consumeDraft: () => {},
+        onRoute: () => {},
+        onError: (value) => {
+          failure = value;
+          setComposerError(value, id);
+        },
+      },
+    );
+    if (!accepted && failure) throw new Error(failure);
+    return accepted;
   }
   let usageError = '';
   async function showUsage() {
@@ -928,6 +988,7 @@
           onRetry={() => send(true)}
           onRegenerate={regenerateFrom}
           onEdit={editAndResend}
+          onActivityAnswer={answerActivity}
           onArtifact={(artifact, trigger) =>
             (activeArtifact = { ...artifact, conversationId: currentConversation!.id, trigger })}
         >
@@ -962,6 +1023,7 @@
             </div>{/if}
           {#if inputError}<p class="error small" role="alert">{inputError}</p>{/if}
           {#if webError}<p class="error small" role="alert">{webError}</p>{/if}
+          {#if modeError}<p class="error small" role="alert">{modeError}</p>{/if}
           {#if composerError}<p class="error small" role="alert">{composerError}</p>{/if}
           <Composer
             bind:this={composer}
@@ -970,7 +1032,12 @@
             conversationId={currentConversation.id}
             phase={currentPhase}
             webStatus={currentWebStatus}
-            blocked={!!inputError || !!webError || messagesLoading || branching}
+            modes={selectedModes}
+            webMode={currentConversation.webMode ?? 'off'}
+            model={selectedModel}
+            onModesChange={selectModes}
+            onWebChange={(webMode) => patchConversation(currentConversation!.id, { webMode })}
+            blocked={!!inputError || !!webError || !!modeError || messagesLoading || branching}
             placeholder={`Message ${currentAssistant?.name ?? 'assistant'}…`}
             textSize={appearance.textSize}
             onChange={(value, files) => {
@@ -981,15 +1048,7 @@
             onSend={() => send()}
             onStop={stopGeneration}
             onError={setComposerError}
-          >
-            <WebControl
-              slot="tools"
-              mode={currentConversation.webMode ?? 'off'}
-              model={selectedModel}
-              disabled={currentSending}
-              onChange={(webMode) => patchConversation(currentConversation!.id, { webMode })}
-            />
-          </Composer>
+          />
         </div>
       {:else}
         <div class="welcome">

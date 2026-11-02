@@ -272,8 +272,17 @@ pub fn build_request(
     if !instruction_text.is_empty() {
         messages.push(json!({"role":"system", "content": instruction_text }));
     }
-    for m in visible_history(history) {
+    for m in history {
+        if m.role != "user" && m.status != "complete" {
+            if let Some(context) = super::surface_context(m) {
+                messages.push(json!({"role":"assistant","content":context}));
+            }
+            continue;
+        }
         messages.push(json!({"role":m.role, "content":m.input_content.as_ref().cloned().unwrap_or_else(|| json!(m.content))}));
+        if let Some(context) = super::surface_context(m) {
+            messages.push(json!({"role":"assistant","content":context}));
+        }
     }
     let mut body = json!({"model":conversation.model_id,"messages":messages,"stream":true,"usage":{"include":true},"session_id":conversation.id});
     if visible_history(history)
