@@ -41,7 +41,12 @@ export function stateBoardLayout(spec: StateBoardExplainer, index: number) {
   });
   const height = Math.max(220, ...positioned.map((p) => p.y + p.height + 24));
   const byId = new Map(positioned.map((p) => [p.item.id, p]));
-  const connections = step.connections.flatMap((edge, order) => {
+  const occurrences = new Map<string, number>();
+  const connections = step.connections.flatMap((edge) => {
+    const identity = JSON.stringify([edge.fromId, edge.toId, edge.label ?? null]);
+    const duplicate = occurrences.get(identity) ?? 0;
+    occurrences.set(identity, duplicate + 1);
+    const id = `${identity}:${duplicate}`;
     const from = byId.get(edge.fromId)!,
       to = byId.get(edge.toId)!;
     if (from.hidden || to.hidden) return [];
@@ -51,11 +56,23 @@ export function stateBoardLayout(spec: StateBoardExplainer, index: number) {
     const x2 = crossLane && !forward ? to.x + to.width : to.x;
     const y1 = from.y + from.height / 2,
       y2 = to.y + to.height / 2;
-    const gutter = from.x - 8 - (order % 3) * 3;
+    // Routing must not change just because an unrelated edge was reordered.
+    const route = [...id].reduce((hash, char) => (hash + char.charCodeAt(0)) % 3, 0);
+    const gutter = from.x - 8 - route * 3;
     const path = crossLane
       ? `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`
       : `M${x1},${y1} C${gutter},${y1} ${gutter},${y2 - 18} ${x2},${y2 - 18} L${x2},${y2}`;
-    return [{ edge, path, labelX: crossLane ? (x1 + x2) / 2 : gutter, labelY: (y1 + y2) / 2 - 8 }];
+    const key = JSON.stringify([id, path, edge.role ?? 'neutral']);
+    return [
+      {
+        id,
+        key,
+        edge,
+        path,
+        labelX: crossLane ? (x1 + x2) / 2 : gutter,
+        labelY: (y1 + y2) / 2 - 8,
+      },
+    ];
   });
   return {
     width: spec.lanes.length * (laneWidth + gap) - gap,

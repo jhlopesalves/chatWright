@@ -25,6 +25,15 @@
   font-synthesis: none;
   color-scheme: light;
 
+  /* Controls respond quickly; teaching states leave time to perceive change. */
+  --motion-fast: 140ms;
+  --motion-ui: 240ms;
+  --motion-state: 420ms;
+  --motion-emphasis: 560ms;
+  --motion-rest: 1100ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-state: cubic-bezier(0.4, 0, 0.2, 1);
+
   --text-app: 1.125rem;
   --text-title: 0.9375rem;
   --text-nav: 0.90625rem;

@@ -49,11 +49,22 @@ export const kmeansBoard: StateBoardExplainer = {
       step % 2
         ? 'Move each centroid to the mean of its assigned observations.'
         : 'Assign each observation to the nearest current centroid.',
-    itemOverrides: [{ id: `current-${step % 3}`, role: step === 7 ? 'success' : 'active' }],
+    itemOverrides: [
+      {
+        id: `current-${step % 3}`,
+        role: step === 7 ? 'success' : 'active',
+        detail: `Cluster ${(step % 3) + 1} · updated mean position`,
+      },
+      {
+        id: 'previous-2',
+        hidden: step === 0,
+        detail: step % 2 ? 'Centroid before this update' : 'Previous mean for comparison',
+      },
+    ],
     connections: [
       ...Array.from({ length: 6 }, (_, i) => ({
         fromId: `observation-${i}`,
-        toId: `previous-${Math.floor(i / 2)}`,
+        toId: `previous-${i === 1 && step > 0 ? 1 : Math.floor(i / 2)}`,
         role: 'source',
       })),
       ...Array.from({ length: 3 }, (_, i) => ({

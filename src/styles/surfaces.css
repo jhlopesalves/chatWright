@@ -679,10 +679,12 @@
     500 1.125rem/1.4 ui-monospace,
     monospace;
   overflow-wrap: anywhere;
+  box-shadow: inset 0 0 0 0 var(--visual-line);
   transition:
-    background-color 160ms,
-    color 160ms,
-    border-color 160ms;
+    background-color var(--motion-ui) var(--ease-standard),
+    color var(--motion-ui) var(--ease-standard),
+    border-color var(--motion-ui) var(--ease-standard),
+    box-shadow var(--motion-ui) var(--ease-standard);
 }
 .sequence-cell > span:first-child {
   max-width: 140px;
@@ -728,8 +730,8 @@
   align-self: end;
   min-width: 0;
   transition:
-    transform 160ms ease,
-    color 160ms;
+    transform var(--motion-state) var(--ease-state),
+    color var(--motion-ui) var(--ease-standard);
 }
 .sequence-pointer > span:first-child {
   display: block;
@@ -763,8 +765,8 @@
     500 0.75rem/1.4 ui-monospace,
     monospace;
   transition:
-    background-color 160ms,
-    border-color 160ms;
+    background-color var(--motion-ui) var(--ease-standard),
+    border-color var(--motion-ui) var(--ease-standard);
 }
 .sequence-range span {
   display: block;
@@ -792,6 +794,7 @@
   display: block;
 }
 .explainer-step {
+  display: grid;
   min-height: 92px;
   padding: 12px 0;
   border-top: 1px solid var(--color-border-subtle);
@@ -845,9 +848,9 @@
   font-weight: 500;
   line-height: 1.25;
   transition:
-    background-color 140ms,
-    color 140ms,
-    box-shadow 140ms;
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 .explainer-direction {
   background: transparent;
@@ -935,20 +938,21 @@
   font-size: 13px;
   font-weight: 600;
 }
-.state-item rect {
+.state-item-box {
   fill: var(--visual-bg);
   stroke: var(--visual-line);
   stroke-width: 1.5;
   transition:
-    fill 160ms,
-    stroke 160ms;
+    fill var(--motion-ui) var(--ease-standard),
+    stroke var(--motion-ui) var(--ease-standard),
+    stroke-width var(--motion-ui) var(--ease-standard);
 }
-.state-item[data-role='active'] rect,
-.state-item[data-role='selected'] rect {
+.state-item[data-role='active'] .state-item-box,
+.state-item[data-role='selected'] .state-item-box {
   stroke-width: 3;
 }
-.state-item[data-role='muted'] rect,
-.state-item[data-role='warning'] rect {
+.state-item[data-role='muted'] .state-item-box,
+.state-item[data-role='warning'] .state-item-box {
   stroke-dasharray: 5 3;
 }
 .state-item-label {
@@ -1006,4 +1010,262 @@
   .explainer-controls button {
     padding-inline: 8px;
   }
+}
+
+/* All temporary representations live inside fixed geometry. No JS animation
+   frames or SVG path morphing are needed. */
+.motion-enter {
+  animation: explainer-fade-in var(--motion-ui) var(--ease-standard) both;
+}
+.motion-exit {
+  animation: explainer-fade-out var(--motion-ui) var(--ease-standard) both;
+  pointer-events: none;
+}
+.state-edge-copy.motion-enter,
+.state-edge-copy.motion-exit {
+  animation-duration: var(--motion-state);
+}
+@keyframes explainer-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes explainer-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.explainer-step-copy,
+.explainer-step-reserve {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.explainer-step-reserve {
+  display: grid;
+  visibility: hidden;
+  pointer-events: none;
+}
+.explainer-step-reserve > div {
+  grid-area: 1 / 1;
+}
+.explainer-step-copy.motion-enter {
+  animation-name: explainer-text-in;
+}
+.explainer-step-copy.motion-exit {
+  animation-name: explainer-text-out;
+}
+@keyframes explainer-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes explainer-text-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.sequence-slot {
+  transition:
+    background-color var(--motion-ui) var(--ease-standard),
+    border-color var(--motion-ui) var(--ease-standard);
+}
+.sequence-state-marker {
+  opacity: 0;
+  transform: translateY(2px);
+  transition:
+    opacity var(--motion-ui) var(--ease-standard),
+    transform var(--motion-ui) var(--ease-standard);
+}
+.sequence-cell[data-role='active'] .marker-active,
+.sequence-cell[data-role='selected'] .marker-selected {
+  opacity: 1;
+  transform: translateY(0);
+}
+.explainer-controls .explainer-play {
+  display: grid;
+}
+.explainer-play-content {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.explainer-play-content.is-hidden {
+  opacity: 0;
+}
+.explainer-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-block: 0 8px;
+}
+.explainer-progress button {
+  width: 28px;
+  min-height: 28px;
+  font-size: 0.6875rem;
+  color: var(--color-text-secondary);
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.explainer-progress button:hover {
+  background: var(--color-hover);
+}
+.explainer-progress button[aria-current='step'] {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-structural);
+  background: var(--color-selected);
+  font-weight: 600;
+}
+.explainer-progress button:focus-visible,
+.comparison-item:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.explainer-progress-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 360px;
+  font-size: 0.75rem;
+}
+.explainer-progress-track input {
+  min-width: 0;
+  flex: 1;
+}
+.comparison-item {
+  transition:
+    background-color var(--motion-ui) var(--ease-standard),
+    color var(--motion-ui) var(--ease-standard),
+    border-color var(--motion-ui) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+.comparison-item:hover,
+.comparison-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--visual-line);
+}
+.state-item-position {
+  transition: transform var(--motion-state) var(--ease-state);
+}
+.state-item {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity var(--motion-state) var(--ease-standard),
+    transform var(--motion-state) var(--ease-state);
+}
+.state-item.is-hidden {
+  opacity: 0;
+  transform: scale(0.97);
+  pointer-events: none;
+}
+.state-item-label,
+.state-item-detail,
+.state-role-label {
+  transition: fill var(--motion-ui) var(--ease-standard);
+}
+.state-change-ring {
+  fill: none;
+  stroke: var(--visual-line);
+  stroke-width: 2;
+  pointer-events: none;
+  animation: state-change-emphasis var(--motion-emphasis) var(--ease-standard) both;
+}
+@keyframes state-change-emphasis {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.state-edge {
+  transition: opacity var(--motion-ui) var(--ease-standard);
+}
+.state-connection {
+  transition: stroke-width var(--motion-ui) var(--ease-standard);
+}
+.state-item.is-muted:not(.is-hidden),
+.state-edge.is-muted {
+  opacity: 0.55;
+}
+.state-item.is-connected .state-item-box,
+.state-edge.is-connected .state-connection {
+  stroke-width: 3;
+}
+.state-item:focus-visible {
+  outline: none;
+}
+.state-item:focus-visible .state-item-box {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+}
+.state-board-inspection {
+  min-height: 3.5em;
+  margin-block: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.diagram-node,
+.diagram-edge {
+  transition:
+    fill var(--motion-ui) var(--ease-standard),
+    stroke var(--motion-ui) var(--ease-standard),
+    opacity var(--motion-ui) var(--ease-standard);
+}
+/* Offscreen/hidden surfaces settle immediately, including CSS animations. The
+   global reduced-motion rule remains the authoritative user preference. */
+.explainer[data-motion='off'] *,
+.explainer[data-motion='off'] *::before,
+.explainer[data-motion='off'] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+@media (max-width: 700px) {
+  .explainer-progress button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The longest inspection at this width reserves space. Only one readout is
+   visible; changing role/detail or moving focus cannot push the controls. */
+.sequence-inspection,
+.state-board-inspection {
+  display: grid;
+}
+.inspection-reserve {
+  display: grid;
+  visibility: hidden;
+  pointer-events: none;
+}
+.inspection-copy,
+.inspection-reserve,
+.inspection-reserve > p {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.state-board-inspection p {
+  margin: 0;
 }

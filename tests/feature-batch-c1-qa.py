@@ -109,7 +109,7 @@ def main():
                     expect(array.locator('.sequence-cell[data-role="active"]')).to_have_attribute('data-item-id', f'a{i}')
                     pointer = array.locator('.sequence-pointer')
                     expect(pointer).to_have_attribute('data-target', f'a{i}')
-                    page.wait_for_timeout(180)  # settle the local pointer translation
+                    page.wait_for_function("() => !document.querySelector('.sequence-pointer').getAnimations().length")  # settle the state transition
                     viewport, cell = array.locator('.sequence-viewport').bounding_box(), array.locator('.sequence-cell[data-role="active"]').bounding_box()
                     assert cell['x'] >= viewport['x'] - 2 and cell['x'] + cell['width'] <= viewport['x'] + viewport['width'] + 2
                     pb = pointer.bounding_box()
@@ -131,12 +131,12 @@ def main():
 
                 shot(board, 'ownership-state-1')
                 expect(board.locator('.state-connection')).to_have_attribute('data-from', 'main-s')
-                expect(board.locator('[data-item-id="consume-value"]')).to_have_attribute('visibility', 'hidden')
+                expect(board.locator('[data-item-id="consume-value"]')).to_have_attribute('aria-hidden', 'true')
                 board.get_by_role('button', name='Next', exact=True).click()
-                expect(board.locator('.state-connection')).to_have_attribute('data-from', 'consume-value')
+                expect(board.locator('.state-edge-copy:not([aria-hidden="true"]) .state-connection')).to_have_attribute('data-from', 'consume-value')
                 expect(board.locator('[data-item-id="main-s"]')).to_have_attribute('data-role', 'muted')
                 shot(board, 'ownership-state-2')
-                assert board.locator('[data-item-id="main-s"] rect').evaluate('el=>getComputedStyle(el).strokeDasharray') != 'none'
+                assert board.locator('[data-item-id="main-s"] .state-item-box').evaluate('el=>getComputedStyle(el).strokeDasharray') != 'none'
                 board.locator('summary').click()
                 expect(board.locator('.explainer-description')).to_contain_text('consume.value → "hello"')
                 board.locator('summary').click()

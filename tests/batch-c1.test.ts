@@ -1,5 +1,7 @@
-import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
+import { explainerTiming } from '../src/lib/explainer-motion';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import ExplainerSurface from '../src/components/ExplainerSurface.svelte';
@@ -11,8 +13,20 @@ import { diagramLayout } from '../src/lib/diagram-layout';
 import { stateBoardLayout } from '../src/lib/state-board-layout';
 import { rustArray, ownershipMove, textComparison, explainerFixtures } from './explainer-fixtures';
 
+// Use the production timing vocabulary without requiring CSS interpolation in jsdom.
+beforeEach(() => {
+  const tokens = readFileSync('src/styles/tokens.css', 'utf8');
+  for (const [name, value] of [...tokens.matchAll(/(--motion-[a-z]+): ([^;]+);/g)].map((m) => [
+    m[1],
+    m[2],
+  ]))
+    document.documentElement.style.setProperty(name, value);
+});
+const timing = () => explainerTiming(document.documentElement);
+const playback = () => timing().settle + timing().rest;
 afterEach(() => {
   cleanup();
+  document.documentElement.removeAttribute('style');
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -193,15 +207,14 @@ test('Play advances discretely, stops on manual input/final state, and clears ti
   vi.useFakeTimers();
   const { unmount } = render(ExplainerSurface, { spec: rustArray });
   await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-  await vi.advanceTimersByTimeAsync(1200);
+  await vi.advanceTimersByTimeAsync(playback());
   await tick();
   expect(active()).toBe('a2');
   await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await vi.advanceTimersByTimeAsync(20);
-  await vi.advanceTimersByTimeAsync(20);
+  await vi.advanceTimersByTimeAsync(timing().settle + 20);
   expect(vi.getTimerCount()).toBe(0);
   await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-  await vi.advanceTimersByTimeAsync(1200 * 8);
+  await vi.advanceTimersByTimeAsync(playback() * 8);
   await tick();
   expect(screen.getByText('Step 8 of 8')).toBeTruthy();
   await vi.advanceTimersByTimeAsync(20);
@@ -209,7 +222,7 @@ test('Play advances discretely, stops on manual input/final state, and clears ti
   await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
-  await vi.advanceTimersByTimeAsync(20);
+  await vi.advanceTimersByTimeAsync(timing().settle + 20);
   expect(vi.getTimerCount()).toBe(0);
   await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   unmount();
@@ -348,4 +361,184 @@ test('hierarchy layout gives siblings and connecting branches more space while r
   expect(hierarchy.width).toBeGreaterThan(flow.width);
   expect(hierarchy.positioned[1].y).toBeGreaterThan(flow.positioned[1].y);
   expect(hierarchy).toEqual(diagramLayout(nodes, edges, 'hierarchy'));
+});
+
+test('persistent board items and unchanged semantic edges retain identity while outgoing representations remain bounded', async () => {
+  vi.useFakeTimers();
+  const board = clone(ownershipMove);
+  board.steps.push({
+    ...board.steps[1],
+    title: 'Inspect the same owner',
+    explanation: 'The allocation remains unchanged.',
+  });
+  const { container, unmount } = render(ExplainerSurface, { spec: board });
+  const original = container.querySelector('[data-item-id="main-s"]');
+  const hidden = container.querySelector('[data-item-id="consume-value"]');
+  expect(hidden?.getAttribute('aria-hidden')).toBe('true');
+  expect(hidden?.hasAttribute('tabindex')).toBe(false);
+  await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(container.querySelector('[data-item-id="main-s"]')).toBe(original);
+  expect(hidden?.getAttribute('aria-hidden')).toBe('false');
+  expect(hidden?.getAttribute('tabindex')).toBe('0');
+  expect(container.querySelectorAll('.state-edge-copy.motion-exit')).toHaveLength(1);
+  expect(container.querySelectorAll('.state-item-detail.motion-exit').length).toBeGreaterThan(0);
+  const edge = container.querySelector(
+    '.state-edge-copy:not([aria-hidden="true"]) .state-connection',
+  );
+  await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(container.querySelector('.state-connection')).toBe(edge);
+  for (let i = 0; i < 6; i++) {
+    await fireEvent.click(
+      screen.getByRole('button', {
+        name: `Go to step ${i % 2 ? 2 : 1}: ${board.steps[i % 2 ? 1 : 0].title}`,
+      }),
+    );
+    expect(container.querySelectorAll('.state-edge-copy').length).toBeLessThanOrEqual(2);
+    expect(container.querySelectorAll('.explainer-step-copy').length).toBeLessThanOrEqual(2);
+  }
+  await vi.advanceTimersByTimeAsync(timing().settle + 20);
+  expect(container.querySelector('.motion-exit')).toBeNull();
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('board inspection exposes full details and identical neighbour emphasis through pointer, focus and activation', async () => {
+  const { container } = render(ExplainerSurface, { spec: ownershipMove });
+  const item = container.querySelector<SVGGElement>('[data-item-id="main-s"]')!;
+  const heap = container.querySelector('[data-item-id="hello"]')!;
+  await fireEvent.mouseEnter(item);
+  expect(item.classList.contains('is-connected')).toBe(true);
+  expect(heap.classList.contains('is-connected')).toBe(true);
+  expect(container.querySelectorAll('.state-edge.is-connected')).toHaveLength(1);
+  await fireEvent.mouseLeave(item);
+  expect(container.querySelector('.is-connected')).toBeNull();
+  await fireEvent.focus(item);
+  expect(
+    container.querySelector('.state-board-inspection .inspection-copy')?.textContent,
+  ).toContain('Owns the String');
+  expect(container.querySelectorAll('.state-edge.is-connected')).toHaveLength(1);
+  await fireEvent.keyDown(item, { key: 'Escape' });
+  expect(container.querySelector('.is-connected')).toBeNull();
+  await fireEvent.keyDown(item, { key: 'Enter' });
+  expect(container.querySelectorAll('.state-edge.is-connected')).toHaveLength(1);
+  await fireEvent.blur(item);
+  expect(container.querySelector('.is-connected')).toBeNull();
+});
+
+test('reduced-motion changes settle retained layers immediately, preserve playback and remove their listener on destroy', async () => {
+  vi.useFakeTimers();
+  const media = new EventTarget() as EventTarget & { matches: boolean };
+  media.matches = false;
+  const remove = vi.spyOn(media, 'removeEventListener');
+  vi.stubGlobal('matchMedia', () => media);
+  const { container, unmount } = render(ExplainerSurface, { spec: ownershipMove });
+  await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(container.querySelector('.motion-exit')).not.toBeNull();
+  media.matches = true;
+  media.dispatchEvent(new Event('change'));
+  await tick();
+  expect(container.querySelector('.motion-exit')).toBeNull();
+  expect(container.querySelector('.explainer')?.getAttribute('data-motion')).toBe('off');
+  expect(vi.getTimerCount()).toBe(0);
+  await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await vi.advanceTimersByTimeAsync(playback());
+  expect(container.querySelector('.state-connection')?.getAttribute('data-from')).toBe(
+    'consume-value',
+  );
+  expect(container.querySelector('.motion-exit')).toBeNull();
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(remove).toHaveBeenCalledWith('change', expect.any(Function));
+});
+
+test('edge identity and routing survive reordering and discriminate valid duplicate connections', () => {
+  const spec = clone(ownershipMove);
+  spec.steps[0].itemOverrides = [];
+  spec.steps[0].connections.push({ fromId: 'hello', toId: 'main-s', label: 'reverse' });
+  const original = stateBoardLayout(spec, 0).connections;
+  spec.steps[0].connections.reverse();
+  const reordered = stateBoardLayout(spec, 0).connections;
+  expect(reordered.map((c) => c.key).sort()).toEqual(original.map((c) => c.key).sort());
+  spec.steps[0].connections.push(spec.steps[0].connections[0]);
+  const duplicates = stateBoardLayout(spec, 0).connections;
+  expect(new Set(duplicates.map((c) => c.key)).size).toBe(3);
+});
+
+test('long explainers use one labelled progress slider and direct jumps stop playback', async () => {
+  const spec = clone(rustArray);
+  spec.steps = Array.from({ length: 40 }, (_, i) => ({
+    ...spec.steps[i % 8],
+    title: `State ${i + 1}`,
+  }));
+  const { container, unmount } = render(ExplainerSurface, { spec });
+  expect(container.querySelector('.explainer-progress button')).toBeNull();
+  const slider = screen.getByRole('slider', { name: 'Explanation step' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await fireEvent.input(slider, { target: { value: '35' } });
+  expect(slider.getAttribute('aria-valuetext')).toBe('Step 35: State 35');
+  expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-pressed')).toBe('false');
+  unmount();
+});
+
+test('leaving view and hiding the document clear transitions as well as playback, without auto-resume', async () => {
+  let intersect: IntersectionObserverCallback;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.useFakeTimers();
+  const { container, unmount } = render(ExplainerSurface, { spec: ownershipMove });
+  await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(container.querySelector('.motion-exit')).not.toBeNull();
+  intersect!([{ isIntersecting: false } as IntersectionObserverEntry], {} as IntersectionObserver);
+  await tick();
+  expect(container.querySelector('.motion-exit')).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+  intersect!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+  await tick();
+  await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(container.querySelector('.motion-exit')).not.toBeNull();
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  expect(container.querySelector('.motion-exit')).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-pressed')).toBe('false');
+  unmount();
+});
+
+test('the initial active cell is revealed locally when the first snapshot starts beyond the viewport', async () => {
+  const spec = clone(rustArray);
+  spec.steps[0].itemOverrides = [{ id: 'a4', role: 'active' }];
+  const scrollTo = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo');
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: scrollTo });
+  const rect = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return {
+        left: this.classList.contains('sequence-cell') ? 200 : 0,
+        right: this.classList.contains('sequence-cell') ? 300 : 100,
+      } as DOMRect;
+    });
+  try {
+    render(ExplainerSurface, { spec });
+    await tick();
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    expect(scrollTo.mock.calls[0][0].left).toBeGreaterThan(0);
+  } finally {
+    rect.mockRestore();
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollTo', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+  }
 });

@@ -1,12 +1,16 @@
 <script lang="ts">
   import type { SequenceExplainer } from '../lib/explainers';
   import { sequenceState } from '../lib/explainers';
+  import { inspectionStates } from '../lib/explainer-motion';
   import { horizontalViewport } from '../lib/horizontal-viewport';
   export let spec: SequenceExplainer;
   export let current: number;
+  export let previous: number | null = null;
   let inspected: string | null = null;
+  $: inspectionCopies = inspectionStates(spec.items, spec.steps);
   $: items = sequenceState(spec, current);
   $: step = spec.steps[current];
+  $: before = previous === null ? null : spec.steps[previous];
   $: inspection = items.find((i) => i.id === inspected);
   $: pointerRows = Math.max(...spec.steps.map((s) => s.pointers.length));
   $: rangeRows = Math.max(...spec.steps.map((s) => s.ranges.length));
@@ -24,10 +28,13 @@
     style:grid-template-columns={`repeat(${items.length}, minmax(88px, 1fr))`}
   >
     {#each Array(pointerRows) as _, row}
-      {@const pointer = step.pointers[row]}
+      {@const pointer = step.pointers[row] ?? before?.pointers[row]}
       <div class="sequence-pointer-row" style:grid-row={row + 1}>
         {#if pointer}<div
             class="sequence-pointer visual-role"
+            class:motion-enter={!before?.pointers[row] && previous !== null}
+            class:motion-exit={!step.pointers[row]}
+            aria-hidden={!step.pointers[row]}
             data-role={pointer.role ?? 'neutral'}
             data-target={pointer.targetId}
             style:grid-column="1 / -1"
@@ -63,31 +70,48 @@
           onclick={() => (inspected = item.id)}
         >
           <span>{item.label}</span>
-          <span class="sequence-state-marker" aria-hidden="true"
-            >{item.role === 'active' ? '▲' : item.role === 'selected' ? '◆' : ''}</span
-          >
+          <span class="sequence-state-marker marker-active" aria-hidden="true">▲</span>
+          <span class="sequence-state-marker marker-selected" aria-hidden="true">◆</span>
         </button>
       </div>
     {/each}
     {#each Array(rangeRows) as _, row}
       {@const range = step.ranges[row]}
+      {@const old = before?.ranges[row]}
+      {@const changed = JSON.stringify(old) !== JSON.stringify(range)}
       <div class="sequence-range-row" style:grid-row={pointerRows + 2 + row}>
-        {#if range}<div
+        {#each [range, ...(changed && old ? [old] : [])].filter(Boolean) as entry (JSON.stringify(entry))}
+          <div
             class="sequence-range visual-role"
-            data-role={range.role ?? 'range'}
-            data-start={range.startId}
-            data-end={range.endId}
-            style:grid-column={`${position(range.startId)} / ${position(range.endId) + 1}`}
-            title={range.label ?? 'Inclusive range'}
+            class:motion-exit={entry !== range}
+            class:motion-enter={entry === range && changed && previous !== null}
+            aria-hidden={entry !== range}
+            data-role={entry.role ?? 'range'}
+            data-start={entry.startId}
+            data-end={entry.endId}
+            style:grid-row="1"
+            style:grid-column={`${position(entry.startId)} / ${position(entry.endId) + 1}`}
+            title={entry.label ?? 'Inclusive range'}
           >
-            <span>{range.label ?? 'Inclusive range'}</span>
-          </div>{/if}
+            <span>{entry.label ?? 'Inclusive range'}</span>
+          </div>
+        {/each}
       </div>
     {/each}
   </div>
 </div>
 <div class="sequence-inspection">
-  {#if inspection}<p>
+  <div class="inspection-reserve" aria-hidden="true">
+    <p>Choose a cell to inspect its index, value and state.</p>
+    {#each inspectionCopies as item}
+      <p>
+        <strong>{item.indexLabel != null ? `Index ${item.indexLabel} · ` : ''}{item.label}</strong>
+        <span class="visual-role-label">{item.role}</span>
+        {#if item.detail}<span>{item.detail}</span>{/if}
+      </p>
+    {/each}
+  </div>
+  {#if inspection}<p class="inspection-copy">
       <strong
         >{inspection.indexLabel != null
           ? `Index ${inspection.indexLabel} · `
@@ -97,5 +121,5 @@
           >{inspection.detail}</span
         >{/if}
     </p>
-  {:else}<p>Choose a cell to inspect its index, value and state.</p>{/if}
+  {:else}<p class="inspection-copy">Choose a cell to inspect its index, value and state.</p>{/if}
 </div>
