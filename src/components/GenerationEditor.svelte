@@ -5,6 +5,7 @@
   import { modelPrices, tokenLimit } from '../lib/model-catalogue';
   import { controlsForModel, normaliseSettings } from '../lib/generation-settings';
   import { supportsWeb } from '../lib/web';
+  import Select from './Select.svelte';
 
   export let settings: GenerationSettings;
   export let model: Model | undefined;
@@ -95,21 +96,21 @@
       >
     {/if}
     {#if controls.reasoningEfforts?.length}
-      <label
-        >Reasoning effort<select
-          value={settings.reasoning?.effort ?? ''}
-          onchange={(e) => reasoning('effort', e.currentTarget.value)}
-        >
-          <option value=""
-            >Model default{controls.defaultReasoningEffort
-              ? ` (${controls.defaultReasoningEffort})`
-              : ''}</option
-          >
-          {#each controls.reasoningEfforts as effort}<option value={effort}
-              >{effortLabels[effort] ?? effort}</option
-            >{/each}
-        </select></label
-      >
+      <Select
+        label="Reasoning effort"
+        value={settings.reasoning?.effort ?? ''}
+        options={[
+          {
+            value: '',
+            label: `Model default${controls.defaultReasoningEffort ? ` (${controls.defaultReasoningEffort})` : ''}`,
+          },
+          ...controls.reasoningEfforts.map((effort) => ({
+            value: effort,
+            label: effortLabels[effort] ?? effort,
+          })),
+        ]}
+        onChange={(value) => reasoning('effort', value)}
+      />
     {/if}
     {#if controls.reasoningTokenBudget}
       <label

@@ -205,9 +205,8 @@ test('secondary history, search and archive use the same sidebar with quiet init
   await actions.view.component.openHistory(true);
   expect(screen.getByRole('button', { name: /^Old notes/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Recent 0/ })).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Conversation status' })).toHaveProperty(
-    'value',
-    'true',
+  expect(screen.getByRole('combobox', { name: 'Conversation status' }).textContent).toContain(
+    'Archived chats',
   );
   await user.click(screen.getByRole('button', { name: 'Search conversations' }));
   await user.type(screen.getByRole('textbox', { name: 'Search conversations' }), 'Old');
@@ -297,8 +296,11 @@ test('home and history rows are title-first, custom assistant identity is inline
   expect(screen.queryByText('No custom assistants yet.')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Folders' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Assistants' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'New folder', exact: true })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'New assistant', exact: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'New folder', exact: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'New assistant', exact: true })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
+  expect(screen.getByRole('menuitem', { name: 'New folder', exact: true })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: 'New assistant', exact: true })).toBeTruthy();
 });
 
 test('sidebar row overflow is reachable by Tab and Enter, retains selection and dispatches actions without opening the chat', async () => {
@@ -340,10 +342,121 @@ test('a sole Personal assistant stays compact while creation, editing and histor
   expect(actions.onNewAssistantChat).toHaveBeenCalledExactlyOnceWith(personal.id);
   await user.click(screen.getByRole('button', { name: 'Edit assistant Personal' }));
   expect(actions.onEditAssistant).toHaveBeenCalledExactlyOnceWith(personal);
-  expect(screen.getByRole('button', { name: 'New assistant' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'New folder' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
+  expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+  await user.click(screen.getByRole('menuitem', { name: 'New assistant' }));
+  expect(actions.onNewAssistant).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
+  await user.click(screen.getByRole('menuitem', { name: 'New folder' }));
+  expect(actions.onNewFolder).toHaveBeenCalledOnce();
   await actions.view.component.openHistory();
   expect(
     screen.getByRole('button', { name: 'Shared research', exact: true }).querySelector('small'),
   ).toBeNull();
+});
+
+test.each([false, true])(
+  'pending conversations are absent from every navigation projection (pinned=%s)',
+  async (pinned) => {
+    const user = userEvent.setup();
+    const actions = showSidebar('pending:draft');
+    const pending = conversation('pending:draft', 'Unsent workspace', 0, {
+      assistantId: assistant.id,
+      folderId: folder.id,
+      pinned,
+    });
+    await actions.view.rerender({ conversations: [pending, ...conversations] });
+    expect(document.querySelector('[data-conversation-id="pending:draft"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Expand assistant Statistics' }));
+    await user.click(screen.getByRole('button', { name: 'Expand folder University' }));
+    expect(screen.queryByText('Unsent workspace')).toBeNull();
+    await actions.view.component.openHistory();
+    expect(screen.queryByText('Unsent workspace')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Search conversations', exact: true }));
+    vi.mocked(api.search).mockResolvedValueOnce([
+      {
+        conversationId: pending.id,
+        messageId: null,
+        title: pending.title,
+        snippet: pending.title,
+        category: 'metadata',
+        createdAt: pending.updatedAt,
+      },
+    ]);
+    await user.type(screen.getByRole('textbox', { name: 'Search conversations' }), 'Unsent');
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith('Unsent', false, 50));
+    await waitFor(() => expect(screen.queryByText('Searching…')).toBeNull());
+    expect(screen.queryByText('Unsent workspace')).toBeNull();
+    expect(actions.onSelectConversation).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Back to navigation' }));
+    await user.click(screen.getByRole('button', { name: 'Back to navigation' }));
+    const saved = { ...pending, id: 'saved' };
+    await actions.view.rerender({
+      conversations: [saved, ...conversations],
+      selectedConversationId: 'saved',
+    });
+    // Recents/Pinned plus both expanded container lists now reference the saved identity.
+    expect(screen.getAllByRole('button', { name: saved.title, exact: true })).toHaveLength(3);
+    expect(
+      screen
+        .getAllByRole('button', { name: saved.title, exact: true })
+        .every((el) => el.getAttribute('aria-current') === 'page'),
+    ).toBe(true);
+    await actions.view.component.openHistory();
+    await user.click(screen.getByRole('button', { name: /^Unsent workspace/ }));
+    expect(actions.onSelectConversation).toHaveBeenCalledWith('saved');
+  },
+);
+
+test.each([
+  { assistants: [{ ...assistant, name: 'Personal' }], folders: [], generic: true },
+  { assistants: [assistant, { ...assistant, id: 'second' }], folders: [], generic: true },
+  { assistants: [{ ...assistant, name: 'Personal' }], folders: [folder], generic: true },
+  { assistants: [assistant, { ...assistant, id: 'second' }], folders: [folder], generic: false },
+])('creation actions are unique across sparse and populated sections: $generic', async (state) => {
+  const user = userEvent.setup();
+  const actions = showSidebar();
+  await actions.view.rerender({ assistants: state.assistants, folders: state.folders });
+  if (state.generic) {
+    expect(screen.queryByRole('button', { name: 'New assistant', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New folder', exact: true })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'New assistant',
+      'New folder',
+    ]);
+  } else {
+    expect(screen.queryByRole('button', { name: 'Add', exact: true })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'New assistant', exact: true })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'New folder', exact: true })).toHaveLength(1);
+  }
+});
+
+test('Add menu supports keyboard opening, movement, selection, dismissal and normal Tab order', async () => {
+  const user = userEvent.setup();
+  const actions = showSidebar();
+  await actions.view.rerender({ assistants: [{ ...assistant, name: 'Personal' }], folders: [] });
+  const trigger = screen.getByRole('button', { name: 'Add', exact: true });
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  expect(trigger.getAttribute('aria-controls')).toBe(screen.getByRole('menu').id);
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'New assistant' }));
+  await user.keyboard('{End}{Home}{ArrowDown}{Enter}');
+  expect(actions.onNewFolder).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(trigger);
+  await user.keyboard('{ArrowUp}{ArrowDown}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'New assistant' }));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(actions.onClose).not.toHaveBeenCalled();
+  await user.keyboard(' ');
+  await user.tab();
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: 'Important work', exact: true }),
+  );
+  await user.click(trigger);
+  await user.click(document.body);
+  expect(screen.queryByRole('menu')).toBeNull();
 });

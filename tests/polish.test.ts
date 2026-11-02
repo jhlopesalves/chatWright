@@ -191,11 +191,14 @@ test('settings preferences persist immediately and leave provider/instruction dr
     onRefresh,
     onAppearanceChange: saveAppearance,
   });
-  await user.selectOptions(screen.getByLabelText('Theme'), 'dark');
-  await user.selectOptions(screen.getByLabelText('Chat text size'), 'large');
-  await user.selectOptions(screen.getByLabelText('Chat content width'), 'compact');
+  await user.click(screen.getByLabelText('Theme'));
+  await user.click(screen.getByRole('option', { name: 'Dark', exact: true }));
+  await user.click(screen.getByLabelText('Chat text size'));
+  await user.click(screen.getByRole('option', { name: 'Large', exact: true }));
+  await user.click(screen.getByLabelText('Chat content width'));
+  await user.click(screen.getByRole('option', { name: 'Compact', exact: true }));
   expect(loadAppearance()).toEqual({ theme: 'dark', textSize: 'large', contentWidth: 'compact' });
-  expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   expect(onSave).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Providers' }));
   expect(screen.getByText('Configured')).toBeTruthy();
@@ -230,7 +233,7 @@ test('settings preferences persist immediately and leave provider/instruction dr
   expect(screen.getByText(/provider-reported cost plus locally estimated cost/)).toBeTruthy();
   expect(document.body.textContent).not.toContain('reported USD costs only');
   expect(document.body.textContent).not.toContain('OpenAI Direct costs are unavailable');
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(onSave).toHaveBeenCalledWith(
     'Explain assumptions. Be concise.',
     30,
@@ -252,8 +255,9 @@ test('closing appearance-only settings does not ask to discard persisted prefere
     onClose,
     onAppearanceChange: saveAppearance,
   });
-  await user.selectOptions(screen.getByLabelText('Theme'), 'light');
-  await user.click(screen.getByText('Close', { selector: 'button', exact: true }));
+  await user.click(screen.getByLabelText('Theme'));
+  await user.click(screen.getByRole('option', { name: 'Light', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
   expect(onClose).toHaveBeenCalledOnce();
   expect(screen.queryByText('Discard unsaved changes?')).toBeNull();
   expect(loadAppearance().theme).toBe('light');
@@ -373,7 +377,7 @@ test('an optional budget can be cleared while provider keys remain untouched', a
   render(SettingsEditor, { settings, onSave, onClose: vi.fn(), onRefresh: vi.fn() });
   await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
   await user.clear(screen.getByLabelText('Optional monthly budget in USD'));
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(onSave).toHaveBeenCalledWith('Explain assumptions.', null, null, null, 'auto', 3);
 });
 
@@ -414,7 +418,7 @@ test('key removal is an explicit saved provider change and catalogue state is vi
     ],
   });
   await user.click(screen.getByRole('button', { name: 'Providers', exact: true }));
-  expect(screen.getByText(/1 cached model · fetched/)).toBeTruthy();
+  expect(screen.getByText(/1 model · Updated/)).toBeTruthy();
   await user.click(
     within(screen.getByRole('region', { name: 'OpenRouter settings' })).getByLabelText(
       'Remove saved key',
@@ -427,7 +431,7 @@ test('key removal is an explicit saved provider change and catalogue state is vi
       ) as HTMLInputElement
     ).disabled,
   ).toBe(true);
-  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(onSave).toHaveBeenCalledWith('Explain assumptions.', 30, '', null, 'auto', 3);
 });
 
@@ -442,7 +446,7 @@ test('provider catalogue state updates when refreshed models arrive', async () =
   };
   const view = render(SettingsEditor, props);
   await user.click(screen.getByRole('button', { name: 'Providers', exact: true }));
-  expect(screen.getAllByText(/No cached models/)).toHaveLength(2);
+  expect(screen.getAllByText(/No models/)).toHaveLength(2);
   await view.rerender({
     ...props,
     models: [
@@ -461,8 +465,8 @@ test('provider catalogue state updates when refreshed models arrive', async () =
       },
     ],
   });
-  expect(screen.getByText(/1 cached model · fetched/)).toBeTruthy();
-  expect(screen.getAllByText(/No cached models/)).toHaveLength(1);
+  expect(screen.getByText(/1 model · Updated/)).toBeTruthy();
+  expect(screen.getAllByText(/No models/)).toHaveLength(1);
 });
 
 test('settings initially focus the dialog, trap Tab in both directions and protect dirty drafts', async () => {
@@ -474,13 +478,15 @@ test('settings initially focus the dialog, trap Tab in both directions and prote
   await waitFor(() => expect(document.activeElement).toBe(dialog));
   const closeButtons = within(dialog).getAllByRole('button', { name: 'Close', exact: true });
   await user.tab({ shift: true });
-  expect(document.activeElement).toBe(closeButtons.at(-1));
+  expect(closeButtons).toHaveLength(1);
+  expect(dialog.querySelector('footer')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText('Chat content width'));
   await user.tab();
   expect(document.activeElement).toBe(closeButtons[0]);
   await user.click(screen.getByRole('button', { name: 'Instructions', exact: true }));
   const input = screen.getByLabelText('Global personal instructions');
   await user.type(input, ' Keep this draft.');
-  expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', false);
+  expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', false);
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.getByText('Discard unsaved changes?')).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }));
@@ -495,8 +501,151 @@ test('settings initially focus the dialog, trap Tab in both directions and prote
     screen.getByLabelText('Global personal instructions'),
     settings.personalInstructions,
   );
-  expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   await user.keyboard('{Escape}');
   expect(onClose).toHaveBeenCalledOnce();
   expect(onSave).not.toHaveBeenCalled();
+});
+
+test.each(['Appearance', 'Providers', 'Web'])(
+  'pristine %s has no footer or redundant Close',
+  async (section) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(SettingsEditor, { settings, onSave: vi.fn(), onRefresh: vi.fn(), onClose });
+    await user.click(screen.getByRole('button', { name: section, exact: true }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog.querySelector('footer')).toBeNull();
+    expect(within(dialog).getAllByRole('button', { name: 'Close', exact: true })).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+  },
+);
+
+test.each(['Web', 'Instructions', 'Usage & budget'])(
+  'dirty %s exposes Cancel and Save changes, with the existing discard guard',
+  async (section) => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    render(SettingsEditor, { settings, onSave, onRefresh: vi.fn(), onClose });
+    await user.click(screen.getByRole('button', { name: section, exact: true }));
+    if (section === 'Web') {
+      await user.click(screen.getByLabelText('OpenRouter search engine'));
+      await user.click(screen.getByRole('option', { name: 'Native', exact: true }));
+    } else if (section === 'Instructions') {
+      await user.type(screen.getByLabelText('Global personal instructions'), ' Changed.');
+    } else {
+      await user.clear(screen.getByLabelText('Optional monthly budget in USD'));
+    }
+    const footer = within(document.querySelector('.dialog footer') as HTMLElement);
+    expect(footer.getAllByRole('button').map((el) => el.textContent)).toEqual([
+      'Cancel',
+      'Save changes',
+    ]);
+    await user.click(footer.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+  },
+);
+
+test('Web Advanced is keyboard accessible, initially closed and does not itself dirty Settings', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(SettingsEditor, { settings, onSave: vi.fn(), onRefresh: vi.fn(), onClose });
+  await user.click(screen.getByRole('button', { name: 'Web', exact: true }));
+  const advanced = screen.getByRole('button', { name: 'Advanced' });
+  expect(advanced.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('region', { name: 'Advanced Web settings' })).toBeNull();
+  expect(screen.queryByText(/may send search queries/)).toBeNull();
+  advanced.focus();
+  await user.keyboard('{Enter}');
+  const region = screen.getByRole('region', { name: 'Advanced Web settings' });
+  expect(advanced.getAttribute('aria-controls')).toBe(region.id);
+  expect(advanced.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByText(/may send search queries/)).toBeTruthy();
+  expect(screen.getByText(/separate per-call charges/)).toBeTruthy();
+  await user.tab();
+  const limit = screen.getByLabelText('Maximum web tool calls per response');
+  expect(document.activeElement).toBe(limit);
+  await user.keyboard('{Enter}{End}{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(limit);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(document.querySelector('.dialog footer')).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close', exact: true }));
+  await user.click(advanced);
+  expect(screen.queryByRole('region', { name: 'Advanced Web settings' })).toBeNull();
+});
+
+test('save remains disabled during provider refresh and saving; failed saves retain the dirty draft', async () => {
+  const user = userEvent.setup();
+  let finishRefresh!: () => void;
+  let rejectSave!: (reason: Error) => void;
+  const onSave = vi.fn(() => new Promise<void>((_, reject) => (rejectSave = reject)));
+  render(SettingsEditor, {
+    settings,
+    onSave,
+    onClose: vi.fn(),
+    onRefresh: () => new Promise<void>((resolve) => (finishRefresh = resolve)),
+  });
+  await user.click(screen.getByRole('button', { name: 'Providers', exact: true }));
+  const provider = within(screen.getByRole('region', { name: 'OpenRouter settings' }));
+  await user.type(provider.getByLabelText('API key'), 'new-key');
+  await user.click(provider.getByRole('button', { name: 'Refresh models' }));
+  expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', true);
+  finishRefresh();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', false),
+  );
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(screen.getByRole('button', { name: 'Saving…' })).toHaveProperty('disabled', true);
+  rejectSave(new Error('Save unavailable'));
+  await screen.findByRole('alert');
+  expect(provider.getByLabelText('API key')).toHaveProperty('value', 'new-key');
+  expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', false);
+});
+
+test('concise provider status keeps the exact latest fetch timestamp accessible', async () => {
+  const user = userEvent.setup();
+  const now = new Date();
+  const fetchedAt = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    12,
+    34,
+    56,
+  ).toISOString();
+  const model: Model = {
+    providerId: 'openrouter',
+    id: 'm',
+    name: 'M',
+    contextLength: null,
+    promptPrice: null,
+    completionPrice: null,
+    supportedParameters: [],
+    reasoning: null,
+    responsesCompatible: null,
+    metadata: {},
+    fetchedAt,
+  };
+  render(SettingsEditor, {
+    settings,
+    models: [model],
+    onSave: vi.fn(),
+    onClose: vi.fn(),
+    onRefresh: vi.fn(),
+  });
+  await user.click(screen.getByRole('button', { name: 'Providers', exact: true }));
+  const status = screen.getByText('1 model · Updated today');
+  expect(status.title).toContain(fetchedAt);
+  expect(status.title).toContain(new Date(fetchedAt).toLocaleString());
+  expect(status.textContent).not.toMatch(/cached|fetched|12:34:56/);
 });

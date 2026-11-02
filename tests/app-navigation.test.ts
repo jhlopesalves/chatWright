@@ -1,6 +1,6 @@
 import { historyPage } from './history-fixture';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { listen } from '@tauri-apps/api/event';
 import App from '../src/App.svelte';
@@ -23,6 +23,7 @@ vi.mock('../src/lib/api', () => ({
     search: vi.fn(),
     attachmentPreview: vi.fn(),
     settings: vi.fn(),
+    saveSettings: vi.fn(),
     assistants: vi.fn(),
     conversations: vi.fn(),
     folders: vi.fn(),
@@ -135,7 +136,10 @@ beforeEach(() => {
     historyPage(await storedHistory(id), input),
   );
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 test('the application renders one navigation surface beside chat and keeps assistant chats pending until send', async () => {
   const user = userEvent.setup();
@@ -173,6 +177,8 @@ test('the application renders one navigation surface beside chat and keeps assis
   expect(api.startChat).not.toHaveBeenCalled();
   expect(api.conversations).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy();
+  expect(document.querySelector('.chat-heading')?.textContent).toContain('Unsaved');
+  expect(document.querySelector('.navigation [data-conversation-id^="pending:"]')).toBeNull();
   await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Explain variance');
   await user.click(screen.getByRole('button', { name: 'Send' }));
   expect(api.startChat).toHaveBeenCalledWith(
@@ -184,6 +190,9 @@ test('the application renders one navigation surface beside chat and keeps assis
     }),
     'Explain variance',
     [],
+  );
+  await waitFor(() =>
+    expect(document.querySelector('.navigation [data-conversation-id="new-saved"]')).toBeTruthy(),
   );
 });
 
@@ -522,4 +531,86 @@ test('Stop follows the selected conversation stream and completion restores Send
   });
   expect(await screen.findByRole('button', { name: 'Send', exact: true })).toBeTruthy();
   expect(await screen.findByRole('button', { name: 'Retry response' })).toBeTruthy();
+});
+
+test('desktop renders only the sidebar collapse control, restores its header opener and preserves Ctrl/Cmd+B', async () => {
+  const user = userEvent.setup();
+  render(App);
+  await screen.findByRole('main');
+  expect(screen.queryByRole('button', { name: 'Toggle navigation' })).toBeNull();
+  const collapse = screen.getByRole('button', { name: 'Collapse sidebar' });
+  expect(collapse.getAttribute('aria-controls')).toBe('navigation-sidebar');
+  expect(collapse.getAttribute('aria-expanded')).toBe('true');
+  await user.click(collapse);
+  const opener = screen.getByRole('button', { name: 'Toggle navigation' });
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(opener);
+  await user.keyboard('{Control>}b{/Control}');
+  expect(screen.queryByRole('button', { name: 'Toggle navigation' })).toBeNull();
+  expect(document.activeElement).toBe(collapse);
+  await user.keyboard('{Meta>}b{/Meta}');
+  expect(await screen.findByRole('button', { name: 'Toggle navigation' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Toggle navigation' }));
+  await user.click(screen.getByRole('button', { name: 'Settings', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Data & history' }));
+  await user.click(screen.getByRole('button', { name: 'All conversations' }));
+  expect(screen.queryByRole('button', { name: 'Toggle navigation' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+  await user.click(screen.getByRole('button', { name: 'Toggle navigation' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Collapse sidebar' }));
+});
+
+test('narrow navigation toggle remains rendered in both closed and open drawer states', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: true })),
+  );
+  render(App);
+  await screen.findByRole('main');
+  const opener = screen.getByRole('button', { name: 'Toggle navigation' });
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
+  await user.click(opener);
+  expect(opener.getAttribute('aria-expanded')).toBe('true');
+  expect(opener.isConnected).toBe(true);
+  expect(document.querySelector('.chat-area')).toHaveProperty('inert', true);
+  await user.keyboard('{Escape}');
+  expect(opener.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(opener);
+  // Resizing into desktop restores the single-control desktop contract.
+  vi.stubGlobal('innerWidth', 1440);
+  await fireEvent.resize(window);
+  expect(screen.queryByRole('button', { name: 'Toggle navigation' })).toBeNull();
+});
+
+test('saving dirty Settings persists Web values, closes the dialog and reopens pristine', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.saveSettings).mockResolvedValue({
+    personalInstructions: '',
+    monthlyBudget: null,
+    hasOpenrouterKey: true,
+    hasOpenaiKey: false,
+    openrouterSearchEngine: 'parallel',
+    maxWebToolCalls: 5,
+  });
+  render(App);
+  await screen.findByRole('main');
+  await user.click(screen.getByRole('button', { name: 'Settings', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Web', exact: true }));
+  await user.click(screen.getByLabelText('OpenRouter search engine'));
+  await user.click(screen.getByRole('option', { name: 'Parallel', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+  await user.click(screen.getByLabelText('Maximum web tool calls per response'));
+  await user.click(screen.getByRole('option', { name: '5', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+  expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith('', null, null, null, 'parallel', 5);
+  await user.click(screen.getByRole('button', { name: 'Settings', exact: true }));
+  await user.click(screen.getByRole('button', { name: 'Web', exact: true }));
+  expect(screen.getByLabelText('OpenRouter search engine').textContent).toContain('Parallel');
+  expect(document.querySelector('.dialog footer')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Advanced' }).getAttribute('aria-expanded')).toBe(
+    'false',
+  );
 });

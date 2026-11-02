@@ -15,8 +15,7 @@ body {
 }
 button,
 input,
-textarea,
-select {
+textarea {
   font: inherit;
 }
 button {
@@ -30,8 +29,7 @@ button:disabled {
   opacity: 0.5;
 }
 input,
-textarea,
-select {
+textarea {
   background: var(--color-surface);
   border: 1px solid var(--color-border-structural);
   border-radius: var(--radius-control);
@@ -55,7 +53,7 @@ textarea {
   resize: vertical;
   line-height: 1.5;
 }
-:where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
+:where(button, input, textarea, a, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -65,11 +63,66 @@ label {
   font-weight: var(--weight-medium);
 }
 label input:not([type='checkbox']),
-label textarea,
-label select {
+label textarea {
   display: block;
   width: 100%;
   margin-top: var(--space-field);
+}
+.app-select {
+  min-width: 0;
+}
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  margin-top: var(--space-field);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-structural);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  font-weight: var(--weight-normal);
+  text-align: left;
+}
+.select-trigger span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.select-trigger:hover:not(:disabled) {
+  border-color: var(--color-text-tertiary);
+}
+.select-listbox {
+  position: fixed;
+  z-index: 16;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-popover);
+}
+.select-listbox [role='option'] {
+  padding: var(--space-2);
+  min-height: var(--control-height);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  font-size: var(--text-control);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.select-listbox [aria-selected='true'] {
+  background: var(--color-selected);
+  font-weight: var(--weight-medium);
+}
+.select-listbox .active {
+  background: var(--color-hover);
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
 h1,
 h2,

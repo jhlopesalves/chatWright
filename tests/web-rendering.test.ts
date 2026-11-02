@@ -225,19 +225,22 @@ test('Web settings expose only supported engines and bounded budgets, and save t
   render(SettingsEditor, { settings: webSettings, onSave, onClose: vi.fn(), onRefresh: vi.fn() });
   const u = userEvent.setup();
   await u.click(screen.getByRole('button', { name: 'Web', exact: true }));
-  expect(
-    [...screen.getByLabelText('OpenRouter search engine').querySelectorAll('option')].map(
-      (o) => o.value,
-    ),
-  ).toEqual(['auto', 'native', 'exa', 'parallel', 'perplexity']);
-  expect(
-    [
-      ...screen.getByLabelText('Maximum web tool calls per response').querySelectorAll('option'),
-    ].map((o) => o.value),
-  ).toEqual(['1', '3', '5']);
-  await u.selectOptions(screen.getByLabelText('OpenRouter search engine'), 'parallel');
-  await u.selectOptions(screen.getByLabelText('Maximum web tool calls per response'), '5');
-  await u.click(screen.getByRole('button', { name: 'Save settings' }));
+  const engine = screen.getByLabelText('OpenRouter search engine');
+  await u.click(engine);
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+    'Auto',
+    'Native',
+    'Exa',
+    'Parallel',
+    'Perplexity',
+  ]);
+  await u.click(screen.getByRole('option', { name: 'Parallel', exact: true }));
+  expect(screen.queryByLabelText('Maximum web tool calls per response')).toBeNull();
+  await u.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+  await u.click(screen.getByLabelText('Maximum web tool calls per response'));
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['1', '3', '5']);
+  await u.click(screen.getByRole('option', { name: '5', exact: true }));
+  await u.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(onSave).toHaveBeenCalledWith('', 30, null, null, 'parallel', 5);
   expect(screen.getByText(/may send search queries/)).toBeTruthy();
 });
@@ -286,7 +289,7 @@ test.each([
   expect(safeWebUrl(url)).toBeNull(),
 );
 
-test('the persisted numeric tool-call budget has its default selected in the native select', async () => {
+test('the persisted numeric tool-call budget has its default selected in the custom Select', async () => {
   render(SettingsEditor, {
     settings: webSettings,
     onSave: vi.fn(),
@@ -294,7 +297,12 @@ test('the persisted numeric tool-call budget has its default selected in the nat
     onRefresh: vi.fn(),
   });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Web', exact: true }));
-  expect(screen.getByLabelText('Maximum web tool calls per response')).toHaveProperty('value', '3');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Advanced', exact: true }));
+  await user.click(screen.getByLabelText('Maximum web tool calls per response'));
+  expect(screen.getByRole('option', { name: '3', exact: true }).getAttribute('aria-selected')).toBe(
+    'true',
+  );
 });
 
 test('an inseparable web split does not make a reported total partial', async () => {

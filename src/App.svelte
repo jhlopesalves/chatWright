@@ -717,12 +717,24 @@
   function toggleSidebar() {
     if (window.matchMedia?.('(max-width: 700px)').matches) drawerOpen = !drawerOpen;
     else {
+      const restore =
+        document.activeElement?.getAttribute('aria-controls') === 'navigation-sidebar';
       sidebarCollapsed = !sidebarCollapsed;
       try {
         localStorage.setItem('personal-chat-sidebar-collapsed', String(sidebarCollapsed));
       } catch {
         /* Session-only fallback. */
       }
+      if (restore)
+        void tick().then(() =>
+          document
+            .querySelector<HTMLButtonElement>(
+              sidebarCollapsed
+                ? '.chat-area [aria-controls="navigation-sidebar"]'
+                : '.nav-head [aria-controls="navigation-sidebar"]',
+            )
+            ?.focus(),
+        );
     }
   }
   async function searchChats() {
@@ -824,14 +836,16 @@
     <main class="chat-area" inert={drawerOpen}>
       {#if currentConversation}
         <header class="chat-header">
-          <button
-            class="icon-button"
-            onclick={toggleSidebar}
-            aria-label="Toggle navigation"
-            aria-controls="navigation-sidebar"
-            aria-expanded={narrowViewport ? drawerOpen : !sidebarCollapsed}
-            ><Icon name="sidebar" /></button
-          >
+          {#if narrowViewport || sidebarCollapsed}
+            <button
+              class="icon-button"
+              onclick={toggleSidebar}
+              aria-label="Toggle navigation"
+              aria-controls="navigation-sidebar"
+              aria-expanded={narrowViewport ? drawerOpen : !sidebarCollapsed}
+              ><Icon name="sidebar" /></button
+            >
+          {/if}
           <div class="chat-heading">
             <strong>{currentConversation.title}</strong>
             <div class="chat-context">
@@ -954,14 +968,16 @@
         </div>
       {:else}
         <div class="welcome">
-          <button
-            class="icon-button"
-            onclick={toggleSidebar}
-            aria-label="Toggle navigation"
-            aria-controls="navigation-sidebar"
-            aria-expanded={narrowViewport ? drawerOpen : !sidebarCollapsed}
-            ><Icon name="sidebar" /></button
-          >
+          {#if narrowViewport || sidebarCollapsed}
+            <button
+              class="icon-button"
+              onclick={toggleSidebar}
+              aria-label="Toggle navigation"
+              aria-controls="navigation-sidebar"
+              aria-expanded={narrowViewport ? drawerOpen : !sidebarCollapsed}
+              ><Icon name="sidebar" /></button
+            >
+          {/if}
           <h2>Choose a conversation</h2>
           <p>Or start a new chat.</p>
           <button class="primary" onclick={() => newConversation()}>New chat</button>

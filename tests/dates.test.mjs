@@ -83,3 +83,25 @@ test('history grouping uses local calendar ranges across DST and month boundarie
     assert.deepEqual(JSON.parse(result), expected);
   }
 });
+
+test('catalogue timestamps use local today/yesterday across midnight and DST, retaining years for older dates', () => {
+  for (const [timezone, now, today, yesterday] of [
+    ['America/Sao_Paulo', '2026-11-01T03:30:00Z', '2026-11-01T03:01:00Z', '2026-11-01T02:59:00Z'],
+    ['America/New_York', '2026-11-02T05:30:00Z', '2026-11-02T05:01:00Z', '2026-11-01T04:15:00Z'],
+  ]) {
+    const result = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { catalogueUpdatedLabel } = await import(${JSON.stringify(moduleUrl)}); process.stdout.write(JSON.stringify(${JSON.stringify([today, yesterday, '2025-01-01T12:00:00Z', 'invalid'])}.map(value => catalogueUpdatedLabel(value, new Date(${JSON.stringify(now)})))));`,
+      ],
+      { env: { ...process.env, TZ: timezone }, encoding: 'utf8' },
+    );
+    const labels = JSON.parse(result);
+    assert.deepEqual(labels.slice(0, 2), ['Updated today', 'Updated yesterday']);
+    assert.match(labels[2], /Updated.*2025/);
+    assert.doesNotMatch(labels[2], /\d:\d/);
+    assert.equal(labels[3], 'Update time unavailable');
+  }
+});

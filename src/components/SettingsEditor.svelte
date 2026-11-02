@@ -9,6 +9,9 @@
   import type { AppearancePreferences } from '../lib/appearance';
   import { defaultAppearance } from '../lib/appearance';
   import Dialog from './Dialog.svelte';
+  import Select from './Select.svelte';
+  import Icon from './Icon.svelte';
+  import { catalogueUpdatedLabel } from '../lib/dates';
   export let settings: Settings;
   export let models: Model[] = [];
   export let appearance: AppearancePreferences = { ...defaultAppearance };
@@ -47,6 +50,7 @@
   let refreshing: ProviderId | null = null;
   let error = '';
   let appearanceSaved = true;
+  let advancedWeb = false;
   $: providers = [
     { id: 'openrouter' as const, name: 'OpenRouter', configured: settings.hasOpenrouterKey },
     { id: 'openai' as const, name: 'OpenAI Direct', configured: settings.hasOpenaiKey },
@@ -71,9 +75,14 @@
       .map((model) => model.fetchedAt)
       .sort()
       .at(-1);
-    return catalogue.length
-      ? `${catalogue.length.toLocaleString()} cached ${catalogue.length === 1 ? 'model' : 'models'}${fetchedAt ? ` · fetched ${new Date(fetchedAt).toLocaleString()}` : ''}`
-      : 'No cached models. Refresh the catalogue after saving a key.';
+    return {
+      summary: catalogue.length
+        ? `${catalogue.length.toLocaleString()} ${catalogue.length === 1 ? 'model' : 'models'}${fetchedAt ? ` · ${catalogueUpdatedLabel(fetchedAt)}` : ''}`
+        : 'No models. Refresh the catalogue after saving a key.',
+      exact: fetchedAt
+        ? `Fetched ${new Date(fetchedAt).toLocaleString()} (${fetchedAt})`
+        : undefined,
+    };
   }
   async function submit() {
     error = '';
@@ -112,7 +121,15 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title="Settings" {dirty} wide initialFocus="dialog" {onClose}>
+<Dialog
+  bind:this={dialog}
+  title="Settings"
+  {dirty}
+  showFooter={dirty}
+  settingsLayout
+  initialFocus="dialog"
+  {onClose}
+>
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="Settings sections">
       {#each sections as item}<button
@@ -131,57 +148,54 @@
           <p class="hint">Applied immediately and saved on this device.</p>
         </div>
         <div class="settings-field">
-          <label
-            >Theme<select
-              value={appearance.theme}
-              aria-describedby="theme-help"
-              onchange={(e) =>
-                changeAppearance({
-                  ...appearance,
-                  theme: e.currentTarget.value as AppearancePreferences['theme'],
-                })}
-            >
-              <option value="system">System</option><option value="light">Light</option><option
-                value="dark">Dark</option
-              >
-            </select></label
-          >
+          <Select
+            label="Theme"
+            value={appearance.theme}
+            describedby="theme-help"
+            options={[
+              { value: 'system', label: 'System' },
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+            ]}
+            onChange={(value) =>
+              changeAppearance({ ...appearance, theme: value as AppearancePreferences['theme'] })}
+          />
           <p class="hint" id="theme-help">System follows your device's light or dark appearance.</p>
         </div>
         <div class="settings-field">
-          <label
-            >Chat text size<select
-              value={appearance.textSize}
-              aria-describedby="text-size-help"
-              onchange={(e) =>
-                changeAppearance({
-                  ...appearance,
-                  textSize: e.currentTarget.value as AppearancePreferences['textSize'],
-                })}
-            >
-              <option value="small">Small</option><option value="default">Default</option><option
-                value="large">Large</option
-              >
-            </select></label
-          >
+          <Select
+            label="Chat text size"
+            value={appearance.textSize}
+            describedby="text-size-help"
+            options={[
+              { value: 'small', label: 'Small' },
+              { value: 'default', label: 'Default' },
+              { value: 'large', label: 'Large' },
+            ]}
+            onChange={(value) =>
+              changeAppearance({
+                ...appearance,
+                textSize: value as AppearancePreferences['textSize'],
+              })}
+          />
           <p class="hint" id="text-size-help">Applies to messages and composing.</p>
         </div>
         <div class="settings-field">
-          <label
-            >Chat content width<select
-              value={appearance.contentWidth}
-              aria-describedby="content-width-help"
-              onchange={(e) =>
-                changeAppearance({
-                  ...appearance,
-                  contentWidth: e.currentTarget.value as AppearancePreferences['contentWidth'],
-                })}
-            >
-              <option value="compact">Compact</option><option value="comfortable"
-                >Comfortable</option
-              ><option value="wide">Wide</option>
-            </select></label
-          >
+          <Select
+            label="Chat content width"
+            value={appearance.contentWidth}
+            describedby="content-width-help"
+            options={[
+              { value: 'compact', label: 'Compact' },
+              { value: 'comfortable', label: 'Comfortable' },
+              { value: 'wide', label: 'Wide' },
+            ]}
+            onChange={(value) =>
+              changeAppearance({
+                ...appearance,
+                contentWidth: value as AppearancePreferences['contentWidth'],
+              })}
+          />
           <p class="hint" id="content-width-help">The reading column adapts to smaller windows.</p>
         </div>
         {#if !appearanceSaved}<p class="error" role="alert">
@@ -191,6 +205,7 @@
       {:else if section === 'providers'}
         <h3>Providers</h3>
         {#each providers as provider}
+          {@const catalogue = catalogueState(provider.id)}
           <section class="provider-block" aria-label={`${provider.name} settings`}>
             <div class="settings-intro">
               <div class="provider-heading">
@@ -198,7 +213,7 @@
                   >{provider.configured ? 'Configured' : 'Not configured'}</span
                 >
               </div>
-              <p class="hint">{catalogueState(provider.id)}</p>
+              <p class="hint" title={catalogue.exact}>{catalogue.summary}</p>
             </div>
             <div class="settings-field">
               <label
@@ -238,46 +253,69 @@
           </p>
         </div>
         <div class="settings-field">
-          <label
-            >OpenRouter search engine<select
-              bind:value={searchEngine}
-              aria-describedby="search-engine-help"
-            >
-              <option value="auto">Auto</option><option value="native">Native</option>
-              <option value="exa">Exa</option><option value="parallel">Parallel</option>
-              <option value="perplexity">Perplexity</option>
-            </select></label
-          >
+          <Select
+            label="OpenRouter search engine"
+            value={searchEngine}
+            describedby="search-engine-help"
+            options={[
+              { value: 'auto', label: 'Auto' },
+              { value: 'native', label: 'Native' },
+              { value: 'exa', label: 'Exa' },
+              { value: 'parallel', label: 'Parallel' },
+              { value: 'perplexity', label: 'Perplexity' },
+            ]}
+            onChange={(value) => (searchEngine = value as OpenrouterSearchEngine)}
+          />
           <p class="hint" id="search-engine-help">
-            Auto lets OpenRouter select an available engine. The effective engine and separate web
-            cost may be unknown.
+            Auto lets OpenRouter select an available engine.
           </p>
         </div>
-        <div class="settings-field">
-          <label
-            >Maximum web tool calls per response<select
-              value={String(maxWebToolCalls)}
-              aria-describedby="web-limit-help"
-              onchange={(event) =>
-                (maxWebToolCalls = Number(event.currentTarget.value) as WebToolLimit)}
-            >
-              <option value="1">1</option><option value="3">3</option><option value="5">5</option>
-            </select></label
+        <div class="web-advanced">
+          <button
+            class="subtle advanced-toggle"
+            type="button"
+            aria-expanded={advancedWeb}
+            aria-controls="web-advanced"
+            onclick={() => (advancedWeb = !advancedWeb)}
           >
-          <p class="hint" id="web-limit-help">
-            Providers enforce this budget using their supported tool-call limits. OpenRouter counts
-            search and fetch together.
-          </p>
-        </div>
-        <div class="settings-notes">
-          <p class="hint">
-            Search engines may have separate per-call charges. Provider-reported request cost
-            remains authoritative where available.
-          </p>
-          <p class="hint">
-            Enabling Web Auto may send search queries to OpenAI, OpenRouter and/or the configured
-            OpenRouter search engine.
-          </p>
+            Advanced<Icon name={advancedWeb ? 'up' : 'down'} size={15} />
+          </button>
+          {#if advancedWeb}
+            <div
+              id="web-advanced"
+              class="advanced-content"
+              role="region"
+              aria-label="Advanced Web settings"
+            >
+              <div class="settings-field">
+                <Select
+                  label="Maximum web tool calls per response"
+                  value={String(maxWebToolCalls)}
+                  describedby="web-limit-help"
+                  options={[1, 3, 5].map((value) => ({
+                    value: String(value),
+                    label: String(value),
+                  }))}
+                  onChange={(value) => (maxWebToolCalls = Number(value) as WebToolLimit)}
+                />
+                <p class="hint" id="web-limit-help">
+                  Providers enforce this budget using their supported tool-call limits. OpenRouter
+                  counts search and fetch together.
+                </p>
+              </div>
+              <div class="settings-notes">
+                <p class="hint">The effective engine and separate web cost may be unknown.</p>
+                <p class="hint">
+                  Search engines may have separate per-call charges. Provider-reported request cost
+                  remains authoritative where available.
+                </p>
+                <p class="hint">
+                  Enabling Web Auto may send search queries to OpenAI, OpenRouter and/or the
+                  configured OpenRouter search engine.
+                </p>
+              </div>
+            </div>
+          {/if}
         </div>
       {:else if section === 'instructions'}
         <div class="settings-intro">
@@ -344,12 +382,9 @@
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div slot="footer" let:close>
-    <button class="secondary" type="button" onclick={close}>{dirty ? 'Cancel' : 'Close'}</button>
-    {#if dirty}<button
-        class="primary"
-        type="button"
-        disabled={busy || refreshing !== null}
-        onclick={submit}>{busy ? 'Saving…' : 'Save settings'}</button
-      >{/if}
+    <button class="secondary" type="button" onclick={close}>Cancel</button>
+    <button class="primary" type="button" disabled={busy || refreshing !== null} onclick={submit}
+      >{busy ? 'Saving…' : 'Save changes'}</button
+    >
   </div>
 </Dialog>

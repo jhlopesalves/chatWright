@@ -192,14 +192,14 @@ def main() -> None:
                 ).to_have_count(0)
                 screenshot(page, f"{prefix}-history")
                 page.keyboard.press("Shift+Tab")
-                expected_previous = "Close navigation" if width <= 700 else "Back to navigation"
+                expected_previous = "Close navigation" if width <= 700 else "Collapse sidebar"
                 expect(
                     page.locator(".navigation").get_by_role("button", name=expected_previous)
                 ).to_be_focused()
                 page.get_by_role("button", name="Back to navigation").click()
                 open_history(page, True)
-                expect(page.get_by_role("combobox", name="Conversation status")).to_have_value(
-                    "true"
+                expect(page.get_by_role("combobox", name="Conversation status")).to_have_text(
+                    "Archived chats"
                 )
                 if width > 700:
                     page.get_by_role("button", name="Archived research 1", exact=True).hover()
@@ -302,8 +302,12 @@ def main() -> None:
                     expect(page.get_by_role("heading", name="Folders", exact=True)).to_have_count(
                         0
                     )
+                    page.get_by_role("button", name="Add", exact=True).click()
                     expect(
-                        page.get_by_role("button", name="New folder", exact=True)
+                        page.get_by_role("menuitem", name="New folder", exact=True)
+                    ).to_be_visible()
+                    expect(
+                        page.get_by_role("menuitem", name="New assistant", exact=True)
                     ).to_be_visible()
                 screenshot(page, f"{theme}-390-{navigation}")
                 page.context.close()

@@ -117,7 +117,10 @@
   .nav-bottom button,
   .child-action,
   .show-more,
-  .nav-create-actions .subtle,
+  .nav-add .subtle,
+  .select-trigger,
+  .select-listbox [role='option'],
+  .advanced-toggle,
   .settings-nav button,
   .conversation-menu button {
     min-height: var(--touch-target-size);
@@ -219,9 +222,6 @@
   .settings-nav {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .settings-content {
-    min-height: 270px;
   }
   .usage-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

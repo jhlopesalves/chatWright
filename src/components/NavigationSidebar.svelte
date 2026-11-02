@@ -5,8 +5,11 @@
   import Icon from './Icon.svelte';
   import type { Assistant, Conversation, ConversationAction, Folder } from '../lib/types';
   import { historyDateGroup } from '../lib/dates';
+  import { isPersistedConversationId } from '../lib/navigation';
   import Avatar from './Avatar.svelte';
   import ConversationNavItem from './ConversationNavItem.svelte';
+  import NavigationAddMenu from './NavigationAddMenu.svelte';
+  import Select from './Select.svelte';
 
   export let assistants: Assistant[];
   export let folders: Folder[];
@@ -50,7 +53,10 @@
     searchTimer = setTimeout(async () => {
       try {
         const results = await api.search(text, archive, limit);
-        if (request === searchRequest) searchResults = results;
+        if (request === searchRequest)
+          searchResults = results.filter((result) =>
+            isPersistedConversationId(result.conversationId),
+          );
       } catch (e) {
         if (request === searchRequest) searchError = errorText(e);
       } finally {
@@ -104,12 +110,16 @@
       byFolder,
     };
   }
-  $: navigation = indexConversations(conversations);
+  $: persistedConversations = conversations.filter((conversation) =>
+    isPersistedConversationId(conversation.id),
+  );
+  $: navigation = indexConversations(persistedConversations);
   $: assistantNames = new Map(assistants.map((assistant) => [assistant.id, assistant.name]));
   $: solePersonal =
     assistants.length === 1 && assistants[0].name === 'Personal' ? assistants[0] : null;
+  $: showAddMenu = !assistants.length || !!solePersonal || !folders.length;
   $: folderNames = new Map(folders.map((folder) => [folder.id, folder.name]));
-  $: filteredConversations = conversations
+  $: filteredConversations = persistedConversations
     .filter((conversation) => conversation.archived === archived)
     .filter((conversation) => {
       const terms = `${conversation.title} ${assistantNames.get(conversation.assistantId ?? '') ?? ''} ${folderNames.get(conversation.folderId ?? '') ?? ''}`;
@@ -272,32 +282,29 @@
   <div class="nav-head">
     {#if view === 'home'}
       <h1 bind:this={homeHeading} tabindex="-1">Personal Chat</h1>
-      <button
-        class="icon-button desktop-only"
-        type="button"
-        onclick={onToggle}
-        aria-label="Collapse sidebar"
-        title="Collapse sidebar (Ctrl/Cmd+B)"><Icon name="sidebar" /></button
-      >
-      <button
-        class="icon-button"
-        onclick={openSearch}
-        title="Search conversations"
-        aria-label="Search conversations"><Icon name="search" /></button
-      >
     {:else}
       <button class="nav-back" onclick={goBack} aria-label="Back to navigation"
         ><Icon name="back" /><span>Back</span></button
       >
-      <button class="icon-button mobile-only" onclick={onClose} aria-label="Close navigation"
-        ><Icon name="close" /></button
-      >
     {/if}
+    <button
+      class="icon-button desktop-only"
+      type="button"
+      onclick={onToggle}
+      aria-label="Collapse sidebar"
+      aria-controls="navigation-sidebar"
+      aria-expanded={!collapsed}
+      title="Collapse sidebar (Ctrl/Cmd+B)"><Icon name="sidebar" /></button
+    >
     {#if view === 'home'}<button
-        class="icon-button mobile-only"
-        onclick={onClose}
-        aria-label="Close navigation"><Icon name="close" /></button
+        class="icon-button"
+        onclick={openSearch}
+        title="Search conversations"
+        aria-label="Search conversations"><Icon name="search" /></button
       >{/if}
+    <button class="icon-button mobile-only" onclick={onClose} aria-label="Close navigation"
+      ><Icon name="close" /></button
+    >
   </div>
   <div class="nav-scroll">
     {#if view === 'home'}
@@ -328,12 +335,12 @@
               aria-expanded={expandedSections.assistants}>Assistants</button
             >
           </h2>
-          <button
-            class="icon-button"
-            onclick={onNewAssistant}
-            title="New assistant"
-            aria-label="New assistant"><Icon name="plus" /></button
-          >
+          {#if !showAddMenu}<button
+              class="icon-button"
+              onclick={onNewAssistant}
+              title="New assistant"
+              aria-label="New assistant"><Icon name="plus" /></button
+            >{/if}
         </div>
         {#if expandedSections.assistants}
           <div id="assistant-nav" class="nav-section">
@@ -391,15 +398,8 @@
           </div>
         {/if}
       {/if}
-      {#if !assistants.length || solePersonal || !folders.length}
-        <div class="nav-create-actions">
-          {#if !assistants.length || solePersonal}<button class="subtle" onclick={onNewAssistant}
-              ><Icon name="plus" size={15} />New assistant</button
-            >{/if}
-          {#if !folders.length}<button class="subtle" onclick={onNewFolder}
-              ><Icon name="folder" size={15} />New folder</button
-            >{/if}
-        </div>
+      {#if showAddMenu}
+        <NavigationAddMenu {onNewAssistant} {onNewFolder} />
       {/if}
       {#if folders.length}
         <div class="section-head spaced">
@@ -409,12 +409,12 @@
               aria-expanded={expandedSections.folders}>Folders</button
             >
           </h2>
-          <button
-            class="icon-button"
-            onclick={onNewFolder}
-            title="New folder"
-            aria-label="New folder"><Icon name="plus" /></button
-          >
+          {#if !showAddMenu}<button
+              class="icon-button"
+              onclick={onNewFolder}
+              title="New folder"
+              aria-label="New folder"><Icon name="plus" /></button
+            >{/if}
         </div>
         {#if expandedSections.folders}
           <div id="folder-nav" class="nav-section">
@@ -521,13 +521,18 @@
           placeholder="Search conversations"
           bind:value={query}
         />{/if}
-      <label class="history-filter"
-        ><span class="sr-only">Conversation status</span>
-        <select bind:value={archived}
-          ><option value={false}>Active chats</option><option value={true}>Archived chats</option
-          ></select
-        >
-      </label>
+      <div class="history-filter">
+        <Select
+          label="Conversation status"
+          labelHidden
+          value={String(archived)}
+          options={[
+            { value: 'false', label: 'Active chats' },
+            { value: 'true', label: 'Archived chats' },
+          ]}
+          onChange={(value) => (archived = value === 'true')}
+        />
+      </div>
       <div class="nav-results" aria-busy={searching}>
         {#if view === 'search' && query.trim()}
           {#if searching}<p class="hint" role="status">Searching…</p>{/if}
@@ -550,13 +555,6 @@
               >
             </button>
           {/each}
-          {#each filteredConversations.filter( (chat) => chat.id.startsWith('pending:') ) as conversation (conversation.id)}<ConversationNavItem
-              {conversation}
-              selected={selectedConversationId === conversation.id}
-              assistantName={assistantIdentity(conversation, assistantNames)}
-              onSelect={onSelectConversation}
-              onAction={onConversationAction}
-            />{/each}
           {#if !searching && !searchError && !searchResults.length}<p class="muted nav-empty">
               No conversations found.
             </p>{/if}

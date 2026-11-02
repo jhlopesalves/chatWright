@@ -6,6 +6,8 @@
   export let dirty = false;
   export let wide = false;
   export let initialFocus: 'control' | 'dialog' = 'control';
+  export let showFooter = true;
+  export let settingsLayout = false;
   let dialog: HTMLDivElement;
   let previousFocus: HTMLElement | null = null;
   let confirmDiscard = false;
@@ -127,6 +129,7 @@
   <div
     bind:this={dialog}
     class:wide
+    class:settings-dialog={settingsLayout}
     class="dialog"
     role="dialog"
     tabindex="-1"
@@ -148,7 +151,7 @@
       </footer>
     {:else}
       <div class="dialog-body"><slot /></div>
-      {#if $$slots.footer}<footer><slot name="footer" {close} /></footer>{/if}
+      {#if showFooter && $$slots.footer}<footer><slot name="footer" {close} /></footer>{/if}
     {/if}
   </div>
 </div>
