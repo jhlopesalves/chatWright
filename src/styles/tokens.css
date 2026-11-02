@@ -39,7 +39,8 @@
   --weight-medium: 500;
   --weight-semibold: 600;
   --chat-font-size: 1rem;
-  --chat-content-width: 790px;
+  --chat-reading-width: 790px;
+  --chat-visual-width: 1180px;
 
   --space-1: 4px;
   --space-field: 6px;
@@ -228,8 +229,8 @@
   --chat-font-size: 1.125rem;
 }
 :root[data-chat-width='compact'] {
-  --chat-content-width: 700px;
+  --chat-reading-width: 700px;
 }
 :root[data-chat-width='wide'] {
-  --chat-content-width: 1040px;
+  --chat-reading-width: 1040px;
 }

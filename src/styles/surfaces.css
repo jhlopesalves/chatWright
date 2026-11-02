@@ -172,14 +172,24 @@
   --series-4: #866b91;
   --series-5: #a56559;
   --series-6: #4e8187;
-  margin: var(--space-4) 0;
+  width: 100%;
+  margin: var(--space-4) auto;
   padding: var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card);
   min-width: 0;
-  max-width: 100%;
+  max-width: var(--chat-visual-width);
   background: var(--color-surface);
   box-shadow: var(--shadow-control);
+}
+.message-surface.surface-reading {
+  max-width: var(--chat-reading-width);
+}
+/* Small diagrams keep a compact card; intrinsic wide diagrams may grow. */
+.message-surface:has(.diagram-viewport) {
+  width: fit-content;
+  min-width: min(100%, var(--chat-reading-width));
+  max-width: 100%;
 }
 :root[data-theme='dark'] .message-surface {
   --series-1: #91b4d8;
@@ -222,10 +232,16 @@
 }
 .chart-viewport,
 .diagram-viewport,
-.surface-table-scroll {
-  overflow: auto;
+.surface-table-scroll,
+.sequence-viewport,
+.state-board-viewport {
+  overflow-x: auto;
+  /* With overflow-x:auto, visible computes to auto. Intrinsic height (no cap)
+     prevents vertical overflow; wheel input must chain to .chat-scroll. */
+  overflow-y: visible;
   max-width: 100%;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 .native-chart {
   display: block;
@@ -261,8 +277,6 @@
   margin: var(--space-2) 0;
   list-style: none;
   font-size: var(--text-meta);
-  max-height: 180px;
-  overflow: auto;
 }
 .chart-legend li {
   display: flex;
@@ -331,9 +345,6 @@
   width: 100%;
   height: auto;
   margin-inline: auto;
-}
-.diagram-viewport {
-  max-height: 440px;
 }
 .diagram-node {
   fill: var(--color-surface-subtle);
@@ -613,10 +624,6 @@
 }
 .sequence-viewport,
 .state-board-viewport {
-  overflow: auto;
-  max-width: 100%;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding: 4px;
 }
 .sequence-viewport:focus-visible,
@@ -917,13 +924,7 @@
 .state-board {
   display: block;
   width: 100%;
-}
-.state-board-viewport {
-  max-height: 460px;
-}
-/* Use intrinsic height and local scrolling, keeping labels at their native size. */
-.state-board {
-  max-height: none;
+  height: auto;
 }
 .state-lane {
   fill: var(--color-surface-subtle);

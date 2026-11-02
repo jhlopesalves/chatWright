@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ChartSpec } from '../lib/surfaces';
   import { chartLayout, formatValue, pieSlices, seriesColour } from '../lib/chart-layout';
+  import { horizontalViewport } from '../lib/horizontal-viewport';
   export let spec: ChartSpec;
   export let id: string;
   let active = '';
@@ -8,13 +9,7 @@
   $: slices = spec.type === 'pie' ? pieSlices(spec) : [];
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex (A scroll region needs keyboard access.) -->
-<div
-  class="chart-viewport"
-  tabindex="0"
-  role="region"
-  aria-label={`${spec.title} chart; scroll horizontally if needed`}
->
+<div class="chart-viewport" use:horizontalViewport role="region" aria-label={`${spec.title} chart`}>
   <svg
     class="native-chart"
     viewBox="0 0 720 310"
@@ -116,9 +111,13 @@
   {active || 'Focus or hover over a data point to read its value.'}
 </p>
 <details class="surface-data">
-  <summary>Data table</summary
-  ><!-- svelte-ignore a11y_no_noninteractive_tabindex (A scroll region needs keyboard access.) -->
-  <div class="surface-table-scroll" tabindex="0" role="region" aria-label={`${spec.title} data`}>
+  <summary>Data table</summary>
+  <div
+    class="surface-table-scroll"
+    use:horizontalViewport
+    role="region"
+    aria-label={`${spec.title} data`}
+  >
     <table>
       <caption>{spec.title}</caption><thead
         ><tr

@@ -596,7 +596,7 @@
   overflow-anchor: none;
 }
 .message-list {
-  max-width: calc(var(--chat-content-width) + 2 * var(--space-6));
+  max-width: calc(var(--chat-visual-width) + 2 * var(--space-6));
   margin: 0 auto;
   padding: var(--space-8) var(--space-6) 40px;
 }
@@ -609,12 +609,19 @@
   border-radius: var(--radius-card);
   padding: var(--space-3) var(--space-4);
   width: fit-content;
-  max-width: min(85%, 660px);
+  max-width: min(85%, calc(var(--chat-reading-width) * 0.85), 660px);
   margin-left: auto;
+  margin-right: max(0px, calc((100% - var(--chat-reading-width)) / 2));
   background: var(--color-surface-subtle);
 }
 .message.assistant {
   padding: 4px 0;
+}
+/* Surfaces share the assistant article; all other blocks keep the reading measure. */
+.message.assistant > :not(.message-surface, .sr-only) {
+  width: 100%;
+  max-width: var(--chat-reading-width);
+  margin-inline: auto;
 }
 
 .message-foot {
@@ -641,7 +648,7 @@
 }
 .composer-wrap {
   background: var(--color-app);
-  padding: var(--space-3) max(var(--space-6), calc((100% - var(--chat-content-width)) / 2))
+  padding: var(--space-3) max(var(--space-6), calc((100% - var(--chat-reading-width)) / 2))
     calc(var(--space-5) + env(safe-area-inset-bottom));
 }
 .composer {
@@ -854,7 +861,7 @@
 .jump-latest {
   position: absolute;
   bottom: var(--space-1);
-  right: max(var(--space-6), calc((100% - var(--chat-content-width)) / 2));
+  right: max(var(--space-6), calc((100% - var(--chat-reading-width)) / 2));
   z-index: 3;
   border-color: var(--color-border-subtle);
   border-radius: var(--radius-composer);

@@ -31,6 +31,13 @@
 <section
   bind:this={element}
   class="message-surface"
+  class:surface-reading={'invalid' in parsed ||
+    parsed.kind === 'learning_activity' ||
+    (parsed.kind === 'explainer' &&
+      parsed.payload.type === 'state_board' &&
+      parsed.payload.lanes.length <= 2) ||
+    (parsed.kind === 'chart' && (parsed.payload.type === 'bar' || parsed.payload.type === 'pie')) ||
+    (parsed.kind === 'diagram' && parsed.payload.type === 'timeline')}
   class:surface-deferred={!visible}
   aria-label={'invalid' in parsed ? 'Unavailable response surface' : parsed.payload.title}
 >

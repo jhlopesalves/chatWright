@@ -2,18 +2,18 @@
   import type { StateBoardExplainer } from '../lib/explainers';
   import { stateBoardLayout } from '../lib/state-board-layout';
   import { labelLines } from '../lib/diagram-layout';
+  import { horizontalViewport } from '../lib/horizontal-viewport';
   export let spec: StateBoardExplainer;
   export let current: number;
   const prefix = `board-${crypto.randomUUID()}`;
   $: layout = stateBoardLayout(spec, current);
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex (The bounded board scroll region needs keyboard access.) -->
 <div
   class="state-board-viewport"
-  tabindex="0"
+  use:horizontalViewport
   role="region"
-  aria-label={`${spec.title} state board; scroll if needed`}
+  aria-label={`${spec.title} state board`}
 >
   <svg
     class="state-board"

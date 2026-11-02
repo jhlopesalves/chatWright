@@ -20,6 +20,7 @@ import '../src/style.css';
 import pdfUrl from './fixtures/preview.pdf?url';
 import { surfaceFixtures } from './surface-fixtures';
 import { explainerFixtures } from './explainer-fixtures';
+import { visualLayoutFixtures } from './visual-layout-fixtures';
 import type { RequestMode } from '../src/lib/types';
 const began = performance.now();
 markStartup('modules-ready');
@@ -30,6 +31,7 @@ const batchA = query.get('batch') === 'a';
 const batchB = query.get('batch') === 'b';
 const batchC = query.get('batch') === 'c';
 const batchC1 = query.get('batch') === 'c1';
+const visualLayout = query.get('batch') === 'layout';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
@@ -299,7 +301,7 @@ if (mixed && fixture.length) {
     },
   });
 }
-if (batchC || batchC1) {
+if (batchC || batchC1 || visualLayout) {
   const roleDiagram: (typeof surfaceFixtures)[number] = {
     id: 'role-diagram',
     messageId: 'role-diagram-message',
@@ -320,7 +322,11 @@ if (batchC || batchC1) {
       ],
     },
   };
-  const selectedFixtures = batchC1 ? [...explainerFixtures, roleDiagram] : surfaceFixtures;
+  const selectedFixtures = visualLayout
+    ? [...visualLayoutFixtures, ...explainerFixtures, ...surfaceFixtures]
+    : batchC1
+      ? [...explainerFixtures, roleDiagram]
+      : surfaceFixtures;
   if (batchC1 && query.get('sequence') === 'long') {
     const surface = selectedFixtures[0];
     if (

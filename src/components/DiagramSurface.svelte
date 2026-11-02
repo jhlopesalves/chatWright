@@ -2,6 +2,7 @@
   import type { DiagramSpec } from '../lib/surfaces';
   import { diagramLayout } from '../lib/diagram-layout';
   import { visualRoles } from '../lib/visual-roles';
+  import { horizontalViewport } from '../lib/horizontal-viewport';
   export let spec: DiagramSpec;
   export let id: string;
   // Persisted identities never participate in SVG URL syntax.
@@ -20,17 +21,16 @@
       </li>{/each}
   </ol>
 {:else if layout}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (A scroll region needs keyboard access.) -->
   <div
     class="diagram-viewport"
-    tabindex="0"
+    use:horizontalViewport
     role="region"
-    aria-label={`${spec.title} diagram; scroll if needed`}
+    aria-label={`${spec.title} diagram`}
   >
     <svg
       class="native-diagram"
       viewBox={`0 0 ${layout.width} ${layout.height}`}
-      style:min-width={`${Math.min(layout.width, 700)}px`}
+      style:min-width={`${layout.width}px`}
       style:max-width={`${layout.width}px`}
       role="img"
       aria-labelledby={`${id}-diagram-title`}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SequenceExplainer } from '../lib/explainers';
   import { sequenceState } from '../lib/explainers';
+  import { horizontalViewport } from '../lib/horizontal-viewport';
   export let spec: SequenceExplainer;
   export let current: number;
   let inspected: string | null = null;
@@ -12,12 +13,11 @@
   const position = (id: string) => spec.items.findIndex((i) => i.id === id) + 1;
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex (The local horizontal scroll region needs keyboard access.) -->
 <div
   class="sequence-viewport"
-  tabindex="0"
+  use:horizontalViewport
   role="region"
-  aria-label={`${spec.title} sequence; scroll horizontally if needed`}
+  aria-label={`${spec.title} sequence`}
 >
   <div
     class="sequence-grid"

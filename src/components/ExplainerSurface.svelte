@@ -41,8 +41,16 @@
     if (!cell || !viewport) return;
     const a = cell.getBoundingClientRect(),
       b = viewport.getBoundingClientRect();
-    if (a.left < b.left) viewport.scrollLeft -= b.left - a.left + 12;
-    else if (a.right > b.right) viewport.scrollLeft += a.right - b.right + 12;
+    const delta =
+      a.left < b.left ? a.left - b.left - 12 : a.right > b.right ? a.right - b.right + 12 : 0;
+    if (!delta) return;
+    // Animate short advances only. Large jumps and reduced motion stay immediate.
+    const behavior =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      Math.abs(delta) > viewport.clientWidth / 2
+        ? 'instant'
+        : 'smooth';
+    viewport.scrollTo({ left: viewport.scrollLeft + delta, behavior });
   }
   function play() {
     if (playing) {
