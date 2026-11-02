@@ -9,7 +9,7 @@ use serde_json::json;
 use std::sync::Mutex;
 
 pub(super) fn memory_database() -> Db {
-    let connection = Connection::open_in_memory().unwrap();
+    let mut connection = Connection::open_in_memory().unwrap();
     connection.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
     for migration in [
         include_str!(concat!(
@@ -47,11 +47,7 @@ pub(super) fn memory_database() -> Db {
     ] {
         connection.execute_batch(migration).unwrap();
     }
-    connection
-        .execute_batch(include_str!(
-            "../../migrations/009_attachment_extractions.sql"
-        ))
-        .unwrap();
+    super::connection::migrate_attachment_extractions(&mut connection).unwrap();
     connection
         .execute_batch(include_str!("../../migrations/010_tool_runs.sql"))
         .unwrap();

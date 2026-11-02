@@ -1,7 +1,8 @@
-BEGIN;
-DROP TRIGGER attachment_search_insert;
-DROP TRIGGER attachment_search_update;
-DROP TRIGGER attachment_search_rename;
+-- The connection owns the transaction and checks foreign keys before committing.
+-- Historical version-8 databases may lack triggers that this migration rebuilds.
+DROP TRIGGER IF EXISTS attachment_search_insert;
+DROP TRIGGER IF EXISTS attachment_search_update;
+DROP TRIGGER IF EXISTS attachment_search_rename;
 -- The connection disables foreign keys only during this table rebuild and
 -- verifies all references before accepting the migration.
 CREATE TABLE attachments_new (
@@ -41,4 +42,3 @@ CREATE TABLE attachment_extractions (
   created_at TEXT NOT NULL
 );
 PRAGMA user_version = 9;
-COMMIT;

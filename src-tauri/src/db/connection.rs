@@ -24,7 +24,7 @@ pub fn open(path: &Path) -> AppResult<Db> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let connection = Connection::open(path).map_err(|e| e.to_string())?;
+    let mut connection = Connection::open(path).map_err(|e| e.to_string())?;
     connection
         .execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
         .map_err(|e| e.to_string())?;
@@ -140,27 +140,7 @@ pub fn open(path: &Path) -> AppResult<Db> {
         migration.map_err(|e| e.to_string())?;
     }
     if version < 9 {
-        connection
-            .execute_batch("PRAGMA foreign_keys = OFF;")
-            .map_err(|e| e.to_string())?;
-        let migration = connection.execute_batch(include_str!(
-            "../../migrations/009_attachment_extractions.sql"
-        ));
-        if migration.is_err() {
-            let _ = connection.execute_batch("ROLLBACK;");
-        }
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(|e| e.to_string())?;
-        migration.map_err(|e| e.to_string())?;
-        let violations: i64 = connection
-            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
-                r.get(0)
-            })
-            .map_err(|e| e.to_string())?;
-        if violations != 0 {
-            return Err("Attachment migration left invalid foreign keys".into());
-        }
+        migrate_attachment_extractions(&mut connection)?;
     }
     if version < 10 {
         let migration =
@@ -171,6 +151,36 @@ pub fn open(path: &Path) -> AppResult<Db> {
         migration.map_err(|e| e.to_string())?;
     }
     Ok(Mutex::new(connection))
+}
+
+/// Keep the attachment rebuild and its integrity check in the same transaction.
+/// Enforcement must be restored outside the transaction, including after errors.
+pub(super) fn migrate_attachment_extractions(connection: &mut Connection) -> AppResult<()> {
+    connection
+        .execute_batch("PRAGMA foreign_keys = OFF;")
+        .map_err(|e| e.to_string())?;
+    let migration = (|| {
+        let transaction = connection.transaction().map_err(|e| e.to_string())?;
+        transaction
+            .execute_batch(include_str!(
+                "../../migrations/009_attachment_extractions.sql"
+            ))
+            .map_err(|e| e.to_string())?;
+        let violations: i64 = transaction
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .map_err(|e| e.to_string())?;
+        if violations != 0 {
+            return Err("Attachment migration left invalid foreign keys".into());
+        }
+        transaction.commit().map_err(|e| e.to_string())
+    })();
+    // A failed transaction is dropped (and rolled back) before restoring enforcement.
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|e| e.to_string())?;
+    migration
 }
 
 pub fn with_db<T>(db: &Db, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> AppResult<T> {

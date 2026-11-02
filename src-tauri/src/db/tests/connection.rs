@@ -5,6 +5,278 @@ use crate::db::{
 };
 use rusqlite::Connection;
 use serde_json::json;
+use std::path::Path;
+
+const ATTACHMENT_SEARCH_TRIGGERS: [&str; 3] = [
+    "attachment_search_insert",
+    "attachment_search_update",
+    "attachment_search_rename",
+];
+
+fn version_8_database(path: &Path) -> Connection {
+    let connection = Connection::open(path).unwrap();
+    for migration in [
+        include_str!("../../../migrations/001_initial.sql"),
+        include_str!("../../../migrations/002_model_reasoning.sql"),
+        include_str!("../../../migrations/003_providers.sql"),
+        include_str!("../../../migrations/004_preserve_assistant_chats.sql"),
+        include_str!("../../../migrations/005_model_intelligence.sql"),
+        include_str!("../../../migrations/006_attachments_and_branches.sql"),
+        include_str!("../../../migrations/007_web_access.sql"),
+        include_str!("../../../migrations/008_search.sql"),
+    ] {
+        // Earlier table rebuilds require enforcement to be disabled as in open().
+        connection
+            .execute_batch("PRAGMA foreign_keys=OFF;")
+            .unwrap();
+        connection.execute_batch(migration).unwrap();
+    }
+    connection
+        .execute_batch(
+            r#"PRAGMA foreign_keys=ON;
+            INSERT INTO conversations(id,title,provider_id,model_id,generation_settings,created_at,updated_at)
+            VALUES ('c','Historical conversation','openrouter','fixture','{"temperature":0.4}','2026-10-07','2026-10-08');
+            INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,prompt_tokens,completion_tokens,reported_cost_usd,cost_source)
+            VALUES ('u','c','user','Exact historical question','complete','2026-10-07',NULL,NULL,NULL,NULL,NULL,NULL),
+                   ('a','c','assistant','Exact historical reply','complete','2026-10-08','openrouter','fixture',12,8,0.02,'provider-reported');
+            INSERT INTO attachments(id,original_name,mime_type,kind,storage_name,size_bytes,sha256,created_at,staged)
+            VALUES ('file','legacyreport.md','text/markdown','text','owned-file',42,'original-sha256','2026-10-07',0),
+                   ('spare','spareimage.png','image/png','image','owned-spare',17,'spare-sha256','2026-10-08',1);
+            INSERT INTO message_attachments(message_id,attachment_id,position) VALUES ('u','file',0);"#,
+        )
+        .unwrap();
+    assert_eq!(
+        connection
+            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        8
+    );
+    connection
+}
+
+fn stored_rows(connection: &Connection, sql: &str) -> Vec<Vec<rusqlite::types::Value>> {
+    let mut statement = connection.prepare(sql).unwrap();
+    let columns = statement.column_count();
+    statement
+        .query_map([], |row| {
+            (0..columns).map(|column| row.get(column)).collect()
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn historical_data(connection: &Connection) -> Vec<Vec<Vec<rusqlite::types::Value>>> {
+    [
+        "SELECT * FROM conversations ORDER BY id",
+        // Compare every version-8 message column; migration 010 adds accounting_incomplete.
+        "SELECT id,conversation_id,role,content,status,created_at,model_id,prompt_tokens,
+                completion_tokens,reasoning_tokens,cost_usd,request_id,error,provider_id,
+                provider_state,cached_input_tokens,cache_write_input_tokens,total_tokens,
+                service_tier,reported_cost_usd,estimated_cost_usd,cost_source,pricing_snapshot,
+                history_copy FROM messages ORDER BY id",
+        "SELECT * FROM attachments ORDER BY id",
+        "SELECT * FROM message_attachments ORDER BY message_id,position",
+        "SELECT * FROM search_documents ORDER BY id",
+    ]
+    .map(|sql| stored_rows(connection, sql))
+    .into()
+}
+
+fn assert_current_attachment_schema(connection: &Connection) {
+    for (sql, expected) in [
+        ("PRAGMA user_version", 10),
+        ("PRAGMA foreign_keys", 1),
+        ("SELECT count(*) FROM pragma_foreign_key_check", 0),
+    ] {
+        assert_eq!(
+            connection
+                .query_row(sql, [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            expected,
+            "{sql}"
+        );
+    }
+    for trigger in ATTACHMENT_SEARCH_TRIGGERS {
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name=?1",
+                    [trigger],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap(),
+            1,
+            "{trigger}"
+        );
+    }
+    connection
+        .execute_batch(
+            "INSERT INTO conversation_fts(conversation_fts,rank) VALUES ('integrity-check',1);",
+        )
+        .unwrap();
+}
+
+#[test]
+fn v08_migration_tolerates_historical_missing_attachment_triggers() {
+    // Exercise each missing trigger alone and all combinations, including the
+    // real historical case where only attachment_search_update is absent.
+    for missing in [2, 1, 3, 4, 5, 6, 7] {
+        let path =
+            std::env::temp_dir().join(format!("personal-chat-v08-drift-{}.sqlite3", new_id()));
+        let old = version_8_database(&path);
+        for (index, trigger) in ATTACHMENT_SEARCH_TRIGGERS.iter().enumerate() {
+            if missing & (1 << index) != 0 {
+                old.execute_batch(&format!("DROP TRIGGER {trigger};"))
+                    .unwrap();
+                assert_eq!(
+                    old.query_row(
+                        "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name=?1",
+                        [trigger],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .unwrap(),
+                    0
+                );
+            }
+        }
+        let original = historical_data(&old);
+        drop(old);
+
+        let database = open(&path).unwrap();
+        with_db(&database, |c| {
+            assert_current_attachment_schema(c);
+            assert_eq!(historical_data(c), original);
+            Ok(())
+        })
+        .unwrap();
+        let hits = search_conversations(&database, "legacyreport", false, 50, 0).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].category, "attachment");
+        assert_eq!(hits[0].conversation_id, "c");
+        assert_eq!(hits[0].message_id.as_deref(), Some("u"));
+
+        with_db(&database, |c| {
+            c.execute(
+                "UPDATE attachments SET original_name='renamedreport.md' WHERE id='file'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(
+            search_conversations(&database, "legacyreport", false, 50, 0)
+                .unwrap()
+                .is_empty()
+        );
+        let hits = search_conversations(&database, "renamedreport", false, 50, 0).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].message_id.as_deref(), Some("u"));
+
+        with_db(&database, |c| {
+            c.execute(
+                "UPDATE message_attachments SET message_id='a' WHERE attachment_id='file'",
+                [],
+            )?;
+            c.execute("INSERT INTO message_attachments VALUES ('u','spare',0)", [])?;
+            Ok(())
+        })
+        .unwrap();
+        let migrated = with_db(&database, |c| {
+            assert_current_attachment_schema(c);
+            Ok(historical_data(c))
+        })
+        .unwrap();
+        drop(database);
+
+        let database = open(&path).unwrap();
+        with_db(&database, |c| {
+            assert_current_attachment_schema(c);
+            assert_eq!(historical_data(c), migrated);
+            Ok(())
+        })
+        .unwrap();
+        for (query, message_id) in [("renamedreport", "a"), ("spareimage", "u")] {
+            let hits = search_conversations(&database, query, false, 50, 0).unwrap();
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].category, "attachment");
+            assert_eq!(hits[0].message_id.as_deref(), Some(message_id));
+        }
+        drop(database);
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn v09_migration_rolls_back_malformed_essential_schema_and_stops_v10() {
+    let path =
+        std::env::temp_dir().join(format!("personal-chat-v09-rollback-{}.sqlite3", new_id()));
+    let old = version_8_database(&path);
+    old.execute_batch("ALTER TABLE attachments DROP COLUMN sha256;")
+        .unwrap();
+    drop(old);
+    assert_failed_attachment_migration(
+        &path,
+        "attachments_new has 9 columns but 8 values were supplied",
+    );
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn v09_migration_rolls_back_foreign_key_failure_and_stops_v10() {
+    let path = std::env::temp_dir().join(format!(
+        "personal-chat-v09-foreign-keys-{}.sqlite3",
+        new_id()
+    ));
+    let old = version_8_database(&path);
+    old.execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM attachments WHERE id='file';")
+        .unwrap();
+    drop(old);
+    assert_failed_attachment_migration(&path, "Attachment migration left invalid foreign keys");
+    std::fs::remove_file(path).unwrap();
+}
+
+fn assert_failed_attachment_migration(path: &Path, expected_error: &str) {
+    const SCHEMA: &str = "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name";
+    let mut connection = Connection::open(path).unwrap();
+    connection.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+    let schema = stored_rows(&connection, SCHEMA);
+    let original = historical_data(&connection);
+
+    for _ in 0..2 {
+        let error = open(path).unwrap_err();
+        assert!(error.contains(expected_error), "{error}");
+        assert_eq!(
+            connection
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            8
+        );
+        // This also proves no migration-009 scaffolding or migration-010 objects remain.
+        assert_eq!(stored_rows(&connection, SCHEMA), schema);
+        assert_eq!(historical_data(&connection), original);
+
+        // open() closes its connection on error. Exercise its migration function
+        // on a retained connection to verify enforcement is restored on that connection.
+        let error = super::migrate_attachment_extractions(&mut connection).unwrap_err();
+        assert!(error.contains(expected_error), "{error}");
+        assert!(connection.is_autocommit());
+        assert_eq!(
+            connection
+                .query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            connection
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            8
+        );
+        assert_eq!(stored_rows(&connection, SCHEMA), schema);
+        assert_eq!(historical_data(&connection), original);
+    }
+}
 
 #[test]
 fn v07_migration_populates_search_without_rewriting_history() {
