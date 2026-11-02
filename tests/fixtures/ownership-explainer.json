@@ -1,0 +1,85 @@
+{
+  "type": "state_board",
+  "title": "Rust ownership · moving a String",
+  "description": "let s = String::from(\"hello\"); consume(s);",
+  "lanes": [
+    {
+      "id": "stack",
+      "label": "STACK · bindings",
+      "items": [
+        {
+          "id": "main-s",
+          "label": "main.s",
+          "detail": "Owns the String",
+          "role": "source"
+        },
+        {
+          "id": "consume-value",
+          "label": "consume.value",
+          "detail": "Function parameter",
+          "role": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "heap",
+      "label": "HEAP · allocation",
+      "items": [
+        {
+          "id": "hello",
+          "label": "\"hello\"",
+          "detail": "Same allocation throughout the move",
+          "role": "target"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "title": "Before consume(s)",
+      "explanation": "main.s owns the String and points to its heap allocation.",
+      "itemOverrides": [
+        {
+          "id": "consume-value",
+          "role": "muted",
+          "detail": "Not yet bound.",
+          "hidden": true
+        }
+      ],
+      "connections": [
+        {
+          "fromId": "main-s",
+          "toId": "hello",
+          "label": "owns",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "title": "Inside consume(s)",
+      "explanation": "Ownership moves to consume.value. main.s is unavailable; the allocation itself has not moved.",
+      "itemOverrides": [
+        {
+          "id": "main-s",
+          "role": "muted",
+          "detail": "Moved / unavailable",
+          "hidden": false
+        },
+        {
+          "id": "consume-value",
+          "role": "active",
+          "detail": "Now owns the String",
+          "hidden": false
+        }
+      ],
+      "connections": [
+        {
+          "fromId": "consume-value",
+          "toId": "hello",
+          "label": "owns",
+          "role": "target"
+        }
+      ]
+    }
+  ]
+}

@@ -85,6 +85,31 @@
   --color-warning: #885a0d;
   --color-backdrop: #18181c38;
 
+  --visual-active-bg: #e8f1ff;
+  --visual-active-ink: #174679;
+  --visual-active-line: #3168a3;
+  --visual-selected-bg: #ddeaff;
+  --visual-selected-ink: #173e74;
+  --visual-selected-line: #315e9f;
+  --visual-range-bg: #e1f3f6;
+  --visual-range-ink: #215968;
+  --visual-range-line: #377b8b;
+  --visual-source-bg: #fff1d7;
+  --visual-source-ink: #735019;
+  --visual-source-line: #9b6b25;
+  --visual-target-bg: #e3f2e8;
+  --visual-target-ink: #205839;
+  --visual-target-line: #3f7d55;
+  --visual-success-bg: #e3f2e8;
+  --visual-success-ink: #205839;
+  --visual-success-line: #3f7d55;
+  --visual-warning-bg: #fff0e5;
+  --visual-warning-ink: #823d16;
+  --visual-warning-line: #a15426;
+  --visual-muted-bg: #efefed;
+  --visual-muted-ink: #62665f;
+  --visual-muted-line: #7d8378;
+
   /* Code remains a separate dark reading surface in both application themes. */
   --color-code-bg: #232327;
   --color-code-text: #ececf0;
@@ -99,6 +124,30 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
+    --visual-active-bg: #243e5c;
+    --visual-active-ink: #c8dfff;
+    --visual-active-line: #8eb9ed;
+    --visual-selected-bg: #304b6c;
+    --visual-selected-ink: #deebff;
+    --visual-selected-line: #a7c9f4;
+    --visual-range-bg: #203f46;
+    --visual-range-ink: #b9e4ec;
+    --visual-range-line: #7fbac8;
+    --visual-source-bg: #483b26;
+    --visual-source-ink: #f5d59e;
+    --visual-source-line: #d5b174;
+    --visual-target-bg: #263f30;
+    --visual-target-ink: #c0e8cc;
+    --visual-target-line: #8ac59b;
+    --visual-success-bg: #263f30;
+    --visual-success-ink: #c0e8cc;
+    --visual-success-line: #8ac59b;
+    --visual-warning-bg: #4b3427;
+    --visual-warning-ink: #f6ceb5;
+    --visual-warning-line: #dfa780;
+    --visual-muted-bg: #30332f;
+    --visual-muted-ink: #b1b8ad;
+    --visual-muted-line: #848e7e;
     --color-app: #1d1e1d;
     --color-navigation: #181918;
     --color-surface: #232423;
@@ -125,6 +174,30 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --visual-active-bg: #243e5c;
+  --visual-active-ink: #c8dfff;
+  --visual-active-line: #8eb9ed;
+  --visual-selected-bg: #304b6c;
+  --visual-selected-ink: #deebff;
+  --visual-selected-line: #a7c9f4;
+  --visual-range-bg: #203f46;
+  --visual-range-ink: #b9e4ec;
+  --visual-range-line: #7fbac8;
+  --visual-source-bg: #483b26;
+  --visual-source-ink: #f5d59e;
+  --visual-source-line: #d5b174;
+  --visual-target-bg: #263f30;
+  --visual-target-ink: #c0e8cc;
+  --visual-target-line: #8ac59b;
+  --visual-success-bg: #263f30;
+  --visual-success-ink: #c0e8cc;
+  --visual-success-line: #8ac59b;
+  --visual-warning-bg: #4b3427;
+  --visual-warning-ink: #f6ceb5;
+  --visual-warning-line: #dfa780;
+  --visual-muted-bg: #30332f;
+  --visual-muted-ink: #b1b8ad;
+  --visual-muted-line: #848e7e;
   --color-app: #1d1e1d;
   --color-navigation: #181918;
   --color-surface: #232423;

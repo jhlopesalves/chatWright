@@ -2,6 +2,8 @@
 
 mod attachments;
 #[cfg(test)]
+mod batch_c1_tests;
+#[cfg(test)]
 mod batch_c_tests;
 mod commands;
 mod cost;

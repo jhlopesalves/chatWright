@@ -3,6 +3,25 @@ use crate::db::AppResult;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
 
+mod explainer;
+pub use explainer::ExplainerSpec;
+
+/// Semantic intent only; the client owns all theme and presentation decisions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualRole {
+    #[default]
+    Neutral,
+    Active,
+    Selected,
+    Range,
+    Source,
+    Target,
+    Success,
+    Warning,
+    Muted,
+}
+
 pub const MAX_SURFACE_BYTES: usize = 256 * 1024;
 pub const MAX_VISUALS: usize = 3;
 
@@ -11,6 +30,7 @@ pub const MAX_VISUALS: usize = 3;
 pub enum SurfaceKind {
     Chart,
     Diagram,
+    Explainer,
     LearningActivity,
 }
 impl SurfaceKind {
@@ -18,6 +38,7 @@ impl SurfaceKind {
         match self {
             Self::Chart => "chart",
             Self::Diagram => "diagram",
+            Self::Explainer => "explainer",
             Self::LearningActivity => "learning_activity",
         }
     }
@@ -25,6 +46,7 @@ impl SurfaceKind {
         match self {
             Self::Chart => "render_chart",
             Self::Diagram => "render_diagram",
+            Self::Explainer => "render_explainer",
             Self::LearningActivity => "present_learning_activity",
         }
     }
@@ -82,6 +104,7 @@ pub struct DiagramNode {
     pub id: String,
     pub label: String,
     pub description: Option<String>,
+    pub role: Option<VisualRole>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -89,6 +112,7 @@ pub struct DiagramEdge {
     pub from: String,
     pub to: String,
     pub label: Option<String>,
+    pub role: Option<VisualRole>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +121,7 @@ pub struct TimelineEvent {
     pub label: String,
     pub detail: Option<String>,
     pub order: f64,
+    pub role: Option<VisualRole>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
@@ -154,6 +179,7 @@ pub enum LearningActivity {
 pub enum SurfacePayload {
     Chart(ChartSpec),
     Diagram(DiagramSpec),
+    Explainer(ExplainerSpec),
     LearningActivity(LearningActivity),
 }
 impl SurfacePayload {
@@ -166,6 +192,9 @@ impl SurfacePayload {
             SurfaceKind::Chart => Self::Chart(serde_json::from_str(raw).map_err(|_| malformed())?),
             SurfaceKind::Diagram => {
                 Self::Diagram(serde_json::from_str(raw).map_err(|_| malformed())?)
+            }
+            SurfaceKind::Explainer => {
+                Self::Explainer(serde_json::from_str(raw).map_err(|_| malformed())?)
             }
             SurfaceKind::LearningActivity => {
                 if raw.len() > 64 * 1024 {
@@ -181,6 +210,7 @@ impl SurfacePayload {
         match self {
             Self::Chart(s) => s.validate(),
             Self::Diagram(s) => s.validate(),
+            Self::Explainer(s) => s.validate(),
             Self::LearningActivity(s) => s.validate(),
         }
     }
@@ -188,6 +218,7 @@ impl SurfacePayload {
         match self {
             Self::Chart(_) => SurfaceKind::Chart,
             Self::Diagram(_) => SurfaceKind::Diagram,
+            Self::Explainer(_) => SurfaceKind::Explainer,
             Self::LearningActivity(_) => SurfaceKind::LearningActivity,
         }
     }
@@ -195,6 +226,7 @@ impl SurfacePayload {
         match self {
             Self::Chart(s) => serde_json::to_string(s),
             Self::Diagram(s) => serde_json::to_string(s),
+            Self::Explainer(s) => serde_json::to_string(s),
             Self::LearningActivity(s) => serde_json::to_string(s),
         }
         .expect("validated serialisable surface")

@@ -868,7 +868,13 @@ async fn production_surfaces_across_sse_iterations_are_bounded_and_keep_intermed
             ("render_chart", spec("bar")),
             ("present_learning_activity", activity),
             ("render_chart", spec("line")),
-            ("render_chart", spec("scatter")),
+            (
+                "render_explainer",
+                serde_json::from_str(include_str!(
+                    "../../tests/fixtures/rust-array-explainer.json"
+                ))
+                .unwrap(),
+            ),
             ("render_chart", spec("pie")),
         ];
         let mut streams = Vec::new();

@@ -54,6 +54,9 @@ pub(super) fn memory_database() -> Db {
     connection
         .execute_batch(include_str!("../../migrations/011_request_surfaces.sql"))
         .unwrap();
+    connection
+        .execute_batch(include_str!("../../migrations/012_explainers.sql"))
+        .unwrap();
     Mutex::new(connection)
 }
 

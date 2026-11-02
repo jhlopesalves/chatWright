@@ -1192,7 +1192,7 @@ mod tests {
             assert!(!conn.prepare("PRAGMA foreign_key_check")?.exists([])?);
             assert_eq!(
                 conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-                11
+                12
             );
             assert_eq!(
                 conn.query_row("SELECT count(*) FROM attachments", [], |r| r

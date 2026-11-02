@@ -1,0 +1,45 @@
+{
+  "type": "comparison",
+  "title": "&str and String",
+  "description": "Two ways to work with UTF-8 text in Rust.",
+  "panels": [
+    {
+      "id": "borrowed",
+      "title": "&str · borrowed view",
+      "description": "A reference to a UTF-8 string slice.",
+      "items": [
+        {
+          "id": "view",
+          "label": "Views existing text",
+          "detail": "Borrows bytes without taking ownership.",
+          "role": "source"
+        },
+        {
+          "id": "fixed",
+          "label": "Length of the view stays fixed",
+          "detail": "The view can refer to part of another string.",
+          "role": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "owned",
+      "title": "String · owned buffer",
+      "description": "An owned, growable UTF-8 string.",
+      "items": [
+        {
+          "id": "owns",
+          "label": "Owns its allocation",
+          "detail": "Its owner is responsible for the buffer.",
+          "role": "target"
+        },
+        {
+          "id": "grow",
+          "label": "Can grow when mutable",
+          "detail": "Capacity may exceed the current byte length.",
+          "role": "selected"
+        }
+      ]
+    }
+  ]
+}

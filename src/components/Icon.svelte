@@ -7,6 +7,9 @@
     | 'menu'
     | 'close'
     | 'back'
+    | 'forward'
+    | 'play'
+    | 'pause'
     | 'paperclip'
     | 'globe'
     | 'settings'
@@ -36,6 +39,9 @@
     menu: ['M4 6h16M4 12h16M4 18h16'],
     close: ['M6 6l12 12M6 18L18 6'],
     back: ['M15 5l-7 7 7 7'],
+    forward: ['M9 5l7 7-7 7'],
+    play: ['M8 5l11 7-11 7Z'],
+    pause: ['M8 5v14M16 5v14'],
     paperclip: [
       'M21 11l-9 9a6 6 0 0 1-8.5-8.5l10-10a4 4 0 0 1 5.7 5.7l-10 10a2 2 0 0 1-2.8-2.8L16 5',
     ],

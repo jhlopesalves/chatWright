@@ -1,0 +1,245 @@
+{
+  "type": "sequence",
+  "title": "Rust array · indexing, slicing and iteration",
+  "description": "let arr = [10, 20, 30, 40, 50];",
+  "items": [
+    {
+      "id": "a0",
+      "label": "10",
+      "indexLabel": "0",
+      "detail": "arr[0] stores 10.",
+      "role": "neutral"
+    },
+    {
+      "id": "a1",
+      "label": "20",
+      "indexLabel": "1",
+      "detail": "arr[1] stores 20.",
+      "role": "neutral"
+    },
+    {
+      "id": "a2",
+      "label": "30",
+      "indexLabel": "2",
+      "detail": "arr[2] stores 30.",
+      "role": "neutral"
+    },
+    {
+      "id": "a3",
+      "label": "40",
+      "indexLabel": "3",
+      "detail": "arr[3] stores 40.",
+      "role": "neutral"
+    },
+    {
+      "id": "a4",
+      "label": "50",
+      "indexLabel": "4",
+      "detail": "arr[4] stores 50.",
+      "role": "neutral"
+    }
+  ],
+  "steps": [
+    {
+      "title": "The whole array",
+      "explanation": "Five values occupy five ordered positions. Rust array indices start at zero.",
+      "itemOverrides": [],
+      "pointers": [],
+      "ranges": []
+    },
+    {
+      "title": "Indexing: arr[2] is 30",
+      "explanation": "Index 2 names the third cell. Inspect it to read its value.",
+      "itemOverrides": [
+        {
+          "id": "a2",
+          "role": "active",
+          "detail": "arr[2] evaluates to 30."
+        }
+      ],
+      "pointers": [
+        {
+          "label": "arr[2] → 30",
+          "targetId": "a2",
+          "role": "active"
+        }
+      ],
+      "ranges": []
+    },
+    {
+      "title": "Slicing: &arr[1..4]",
+      "explanation": "The exclusive Rust end index 4 means the visual span includes original indices 1, 2 and 3. The borrowed slice has local indices 0, 1 and 2.",
+      "itemOverrides": [
+        {
+          "id": "a1",
+          "role": "range",
+          "detail": "Slice index 0; original index 1; value 20."
+        },
+        {
+          "id": "a2",
+          "role": "range",
+          "detail": "Slice index 1; original index 2; value 30."
+        },
+        {
+          "id": "a3",
+          "role": "range",
+          "detail": "Slice index 2; original index 3; value 40."
+        }
+      ],
+      "pointers": [],
+      "ranges": [
+        {
+          "startId": "a1",
+          "endId": "a3",
+          "label": "&arr[1..4] · [20, 30, 40]",
+          "role": "range"
+        }
+      ]
+    },
+    {
+      "title": "Iteration: position 0 → 10",
+      "explanation": "for value in arr.iter(): value borrows 10 at index 0.",
+      "itemOverrides": [
+        {
+          "id": "a0",
+          "role": "active",
+          "detail": "Current value: &10."
+        }
+      ],
+      "pointers": [
+        {
+          "label": "value",
+          "targetId": "a0",
+          "role": "active"
+        }
+      ],
+      "ranges": []
+    },
+    {
+      "title": "Iteration: position 1 → 20",
+      "explanation": "for value in arr.iter(): value borrows 20 at index 1.",
+      "itemOverrides": [
+        {
+          "id": "a0",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a1",
+          "role": "active",
+          "detail": "Current value: &20."
+        }
+      ],
+      "pointers": [
+        {
+          "label": "value",
+          "targetId": "a1",
+          "role": "active"
+        }
+      ],
+      "ranges": []
+    },
+    {
+      "title": "Iteration: position 2 → 30",
+      "explanation": "for value in arr.iter(): value borrows 30 at index 2.",
+      "itemOverrides": [
+        {
+          "id": "a0",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a1",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a2",
+          "role": "active",
+          "detail": "Current value: &30."
+        }
+      ],
+      "pointers": [
+        {
+          "label": "value",
+          "targetId": "a2",
+          "role": "active"
+        }
+      ],
+      "ranges": []
+    },
+    {
+      "title": "Iteration: position 3 → 40",
+      "explanation": "for value in arr.iter(): value borrows 40 at index 3.",
+      "itemOverrides": [
+        {
+          "id": "a0",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a1",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a2",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a3",
+          "role": "active",
+          "detail": "Current value: &40."
+        }
+      ],
+      "pointers": [
+        {
+          "label": "value",
+          "targetId": "a3",
+          "role": "active"
+        }
+      ],
+      "ranges": []
+    },
+    {
+      "title": "Iteration: position 4 → 50",
+      "explanation": "for value in arr.iter(): value borrows 50 at index 4.",
+      "itemOverrides": [
+        {
+          "id": "a0",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a1",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a2",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a3",
+          "role": "muted",
+          "detail": "Already visited."
+        },
+        {
+          "id": "a4",
+          "role": "active",
+          "detail": "Current value: &50."
+        }
+      ],
+      "pointers": [
+        {
+          "label": "value",
+          "targetId": "a4",
+          "role": "active"
+        }
+      ],
+      "ranges": []
+    }
+  ]
+}

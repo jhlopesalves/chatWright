@@ -4,6 +4,7 @@
   import { parseSurface } from '../lib/surfaces';
   import ChartSurface from './ChartSurface.svelte';
   import DiagramSurface from './DiagramSurface.svelte';
+  import ExplainerSurface from './ExplainerSurface.svelte';
   import LearningActivitySurface from './LearningActivitySurface.svelte';
   export let surface: MessageSurface;
   export let disabled = false;
@@ -34,7 +35,11 @@
   aria-label={'invalid' in parsed ? 'Unavailable response surface' : parsed.payload.title}
 >
   {#if 'invalid' in parsed}<p class="hint">
-      This {parsed.kind === 'learning_activity' ? 'learning activity' : parsed.kind} could not be displayed.
+      This {parsed.kind === 'learning_activity'
+        ? 'learning activity'
+        : parsed.kind === 'explainer'
+          ? 'visual explanation'
+          : parsed.kind} could not be displayed.
     </p>
   {:else}<h3>{parsed.payload.title}</h3>
     {#if parsed.kind !== 'learning_activity' && parsed.payload.description}<p
@@ -48,6 +53,8 @@
         />{:else if parsed.kind === 'diagram'}<DiagramSurface
           spec={parsed.payload}
           id={parsed.id}
+        />{:else if parsed.kind === 'explainer'}<ExplainerSurface
+          spec={parsed.payload}
         />{:else}<LearningActivitySurface
           spec={parsed.payload}
           id={parsed.id}

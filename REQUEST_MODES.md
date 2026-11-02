@@ -1,7 +1,7 @@
 # Composer modes and native response surfaces
 
 Batch C adds one composer launcher, explicit turn-scoped Study/Visual modes and
-three production local rendering functions. Actions, modes, hosted capabilities,
+four production local rendering functions (including Batch C.1 explainers). Actions, modes, hosted capabilities,
 execution provenance and rendered surfaces remain separate domain concepts.
 
 ## Composer and turn acceptance
@@ -49,11 +49,17 @@ Migration 011 adds two tables without rebuilding existing tables:
 - `message_surfaces`: constrained kind, bounded JSON, per-message sequence,
   cascading message ownership and a unique optional reference to a tool run.
 
+Migration 012 rebuilds only `message_surfaces` to admit `explainer`, copying every
+stored column and JSON byte unchanged under one integrity-checked transaction.
+The existing ownership, uniqueness, byte and sequence constraints remain. See
+[interactive visual explainers](VISUAL_EXPLAINERS.md) for the schema-11 snapshot,
+rollback coverage, native grammar and reference teaching scenarios.
+
 A surface is validated before insertion and again during hydration. Malformed
 stored payloads become a controlled unavailable-surface record, leaving message
 text and Request details accessible. Each successful run identity creates at most
 one surface, including executor retries. The transaction enforces three combined
-charts/diagrams and eight total surfaces, matching the existing eight-call bound.
+charts/diagrams/explainers and eight total surfaces, matching the existing eight-call bound.
 Successful surfaces remain present if generation subsequently fails or stops.
 
 Page/selection hydration now uses exactly **nine top-level SELECTs** for a
@@ -83,7 +89,7 @@ were not additionally edited for Batch C.
 
 Every renderer accepts `{ "spec": ... }` through the existing provider-neutral
 function pipeline. Root schemas stay strict objects; nested alternatives express
-diagram/activity unions. All object properties are required in the provider
+diagram/explainer/activity unions. All object properties are required in the provider
 schema, with nullable descriptions. Unknown fields, references and unsupported
 schema vocabulary are rejected locally. The small schema validator gained bounded
 nested `anyOf`, consistent with the documented
@@ -127,6 +133,15 @@ dangling edges and hierarchy cycles are rejected. Flow cycles are supported.
 The local layout collapses strongly connected components before assigning layers;
 cycle members receive deterministic successive layers. Timeline sorting is stable
 on the supplied numeric order and requires no calendar date.
+
+`render_explainer` supplies native `sequence`, `comparison` and `state_board`
+representations for arrays, indexing, ranges, iteration, ownership and changing
+conceptual state. The client provides local step controls and semantic roles.
+Diagrams remain for genuine graph relationships, hierarchies and timelines.
+Native tools are preferred when adequate; the existing sandboxed Artifact route
+remains available for bespoke interactions beyond the bounded grammar.
+[The explainer contract and fixtures](VISUAL_EXPLAINERS.md) define bounds,
+accessibility, theme behaviour and migration compatibility.
 
 `present_learning_activity` supports question, exercise and checkpoint kinds.
 Short text has no choices field; multiple choice has 2–6 distinct choices. There
@@ -183,6 +198,7 @@ uv run --with playwright python tests/visual-hardening-qa.py
 uv run --with playwright python tests/feature-batch-a-qa.py
 uv run --with playwright python tests/feature-batch-b-qa.py
 uv run --with playwright python tests/feature-batch-c-qa.py
+uv run --with playwright python tests/feature-batch-c1-qa.py
 ```
 
 The Batch C browser matrix covers all four chart types, three diagram types, both

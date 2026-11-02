@@ -158,6 +158,21 @@ pub fn open(path: &Path) -> AppResult<Db> {
         }
         migration.map_err(|e| e.to_string())?;
     }
+    if version < 12 {
+        let transaction = connection.transaction().map_err(|e| e.to_string())?;
+        transaction
+            .execute_batch(include_str!("../../migrations/012_explainers.sql"))
+            .map_err(|e| e.to_string())?;
+        let violations: i64 = transaction
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .map_err(|e| e.to_string())?;
+        if violations != 0 {
+            return Err("Explainer migration left invalid foreign keys".into());
+        }
+        transaction.commit().map_err(|e| e.to_string())?;
+    }
     Ok(Mutex::new(connection))
 }
 

@@ -19,6 +19,7 @@ import 'katex/dist/katex.min.css';
 import '../src/style.css';
 import pdfUrl from './fixtures/preview.pdf?url';
 import { surfaceFixtures } from './surface-fixtures';
+import { explainerFixtures } from './explainer-fixtures';
 import type { RequestMode } from '../src/lib/types';
 const began = performance.now();
 markStartup('modules-ready');
@@ -28,6 +29,7 @@ const rich = query.get('rich') === 'true';
 const batchA = query.get('batch') === 'a';
 const batchB = query.get('batch') === 'b';
 const batchC = query.get('batch') === 'c';
+const batchC1 = query.get('batch') === 'c1';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
@@ -297,16 +299,71 @@ if (mixed && fixture.length) {
     },
   });
 }
-if (batchC) {
+if (batchC || batchC1) {
+  const roleDiagram: (typeof surfaceFixtures)[number] = {
+    id: 'role-diagram',
+    messageId: 'role-diagram-message',
+    createdAt: '2026-11-02',
+    sequence: 0,
+    kind: 'diagram',
+    payload: {
+      type: 'hierarchy',
+      title: 'Semantic diagram · compiler',
+      nodes: [
+        { id: 'parser', label: 'Parser', role: 'source' },
+        { id: 'ast', label: 'AST', role: 'active' },
+        { id: 'compiler', label: 'Compiler', role: 'target' },
+      ],
+      edges: [
+        { from: 'parser', to: 'ast', role: 'source' },
+        { from: 'parser', to: 'compiler', role: 'target' },
+      ],
+    },
+  };
+  const selectedFixtures = batchC1 ? [...explainerFixtures, roleDiagram] : surfaceFixtures;
+  if (batchC1 && query.get('sequence') === 'long') {
+    const surface = selectedFixtures[0];
+    if (
+      surface.kind === 'explainer' &&
+      !('invalid' in surface) &&
+      surface.payload.type === 'sequence'
+    ) {
+      selectedFixtures[0] = {
+        ...surface,
+        payload: {
+          ...surface.payload,
+          items: Array.from({ length: 60 }, (_, i) => ({
+            id: `item-${i}`,
+            label: String(i * 10),
+            indexLabel: String(i),
+            detail: `Value at index ${i}`,
+          })),
+          steps: [0, 59].map((i) => ({
+            title: `Inspect index ${i}`,
+            explanation: 'A large sequence scrolls only within its own visual surface.',
+            itemOverrides: [{ id: `item-${i}`, role: 'active' }],
+            pointers: [{ label: 'cursor', targetId: `item-${i}`, role: 'active' }],
+            ranges: [],
+          })),
+        },
+      };
+    }
+  }
+
   fixture.splice(
     0,
     fixture.length,
-    ...surfaceFixtures.flatMap((surface, index) => [
+    ...selectedFixtures.flatMap((surface, index) => [
       {
         ...webMessage,
         id: `surface-prompt-${index}`,
         role: 'user' as const,
-        content: index === 0 ? 'Explain with native visuals and a checkpoint.' : 'Continue.',
+        content:
+          index === 0
+            ? batchC1
+              ? 'Teach me indexing, slicing and iteration over [10,20,30,40,50] visually and interactively.'
+              : 'Explain with native visuals and a checkpoint.'
+            : 'Continue.',
         requestModes: ['study', 'visual'] as RequestMode[],
         attachments: [],
         web: null,

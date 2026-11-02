@@ -147,6 +147,7 @@ Migration **009** extends attachment kinds, rebuilds the existing search trigger
 and creates extraction persistence without changing attachment IDs/references.
 Migration **010** adds cascading `message_tool_runs` and an accounting-uncertainty
 flag. Migration **011** adds request-mode provenance and native response surfaces.
+Migration **012** admits native explainers while preserving all existing surface rows.
 Message hydration uses **nine SELECTs** per non-empty selection, including one
 ordered query each for tool runs, modes and surfaces. Branches copy their metadata
 with new row IDs and retain non-billable history semantics.
@@ -198,7 +199,8 @@ they do not establish live vendor-model interoperability or Android behaviour.
 
 The composer **+** menu contains Add files, Study, Visual and Web. Study and
 Visual apply to one accepted turn and can be combined. Visual enables native
-charts/diagrams; Study enables structured questions, exercises, checkpoints and
+charts, diagrams and interactive sequence/comparison/state-board explainers;
+Study enables structured questions, exercises, checkpoints and
 progressive hints. Activity answers become ordinary visible Study turns.
 See [Batch C architecture and verification](REQUEST_MODES.md) for schemas,
 provenance, compatibility gates, safety boundaries and the offline QA harness.

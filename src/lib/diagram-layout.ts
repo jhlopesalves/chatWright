@@ -19,7 +19,14 @@ export function labelLines(label: string, length = 22): string[] {
 }
 /** Collapse strongly connected components before assigning layers. Flow cycles
  * therefore terminate deterministically; hierarchy validation happens earlier. */
-export function diagramLayout(nodes: DiagramNode[], edges: DiagramEdge[]) {
+export function diagramLayout(
+  nodes: DiagramNode[],
+  edges: DiagramEdge[],
+  type: 'flow' | 'hierarchy' = 'flow',
+) {
+  // Leave more room for sibling branches and edge labels in a hierarchy.
+  const columnWidth = type === 'hierarchy' ? 248 : 220;
+  const rowGap = type === 'hierarchy' ? 72 : 48;
   const indices = new Map<string, number>(),
     low = new Map<string, number>(),
     stack: string[] = [],
@@ -74,7 +81,7 @@ export function diagramLayout(nodes: DiagramNode[], edges: DiagramEdge[]) {
   });
   const width = Math.max(
     360,
-    Math.min(4, Math.max(...[...levels.values()].map((l) => l.length))) * 220 + 40,
+    Math.min(4, Math.max(...[...levels.values()].map((l) => l.length))) * columnWidth + 40,
   );
   const positioned: {
     node: DiagramNode;
@@ -91,14 +98,17 @@ export function diagramLayout(nodes: DiagramNode[], edges: DiagramEdge[]) {
     level.forEach((node, i) =>
       positioned.push({
         node,
-        x: (width - columns * 220) / 2 + (i % columns) * 220 + 10,
-        y: y + Math.floor(i / columns) * (height + 48),
+        x:
+          (width - columns * columnWidth) / 2 +
+          (i % columns) * columnWidth +
+          (columnWidth - 200) / 2,
+        y: y + Math.floor(i / columns) * (height + rowGap),
         width: 200,
         height,
         lines: labelLines(node.label),
       }),
     );
-    y += Math.ceil(level.length / columns) * (height + 48) + 8;
+    y += Math.ceil(level.length / columns) * (height + rowGap) + 8;
   }
   const byId = new Map(positioned.map((n) => [n.node.id, n]));
   const connections = edges.map((edge) => {

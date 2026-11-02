@@ -14,7 +14,7 @@ fn chart(kind: &str) -> Value {
     json!({"type":kind,"title":"Observed values","description":null,"xLabel":"Condition","series":[{"label":"Count","valueFormat":"integer"}],"data":[{"x":if kind=="scatter"{json!(1)}else{json!("A")},"values":[2]},{"x":if kind=="scatter"{json!(2)}else{json!("B")},"values":[4]}]})
 }
 fn graph(kind: &str) -> Value {
-    json!({"type":kind,"title":"Processing","description":null,"nodes":[{"id":"a","label":"Read","description":null},{"id":"b","label":"Analyse","description":null}],"edges":[{"from":"a","to":"b","label":null}]})
+    json!({"type":kind,"title":"Processing","description":null,"nodes":[{"id":"a","label":"Read","description":null,"role":null},{"id":"b","label":"Analyse","description":null,"role":null}],"edges":[{"from":"a","to":"b","label":null,"role":null}]})
 }
 fn activity(multiple: bool) -> Value {
     let mut v = json!({"kind":"checkpoint","title":"Ownership checkpoint","prompt":"Who owns the value?","answerType":if multiple{"multiple_choice"}else{"short_text"},"hints":["Follow the move.","Inspect the final binding."]});
@@ -211,7 +211,7 @@ async fn production_tools_persist_idempotently_hydrate_branch_cascade_and_preser
             .unwrap()
             .definitions()
             .len(),
-        3
+        4
     );
     assert_eq!(
         registry
@@ -395,7 +395,7 @@ fn actual_version_10_schema_snapshot_migrates_without_rewriting_data_and_reopens
         db::with_db(&database, |c| {
             assert_eq!(
                 c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-                11
+                12
             );
             assert_eq!(
                 c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r

@@ -31,6 +31,7 @@ pub(super) fn row(row: &Row<'_>) -> rusqlite::Result<MessageSurface> {
     let kind = match kind.as_str() {
         "chart" => SurfaceKind::Chart,
         "diagram" => SurfaceKind::Diagram,
+        "explainer" => SurfaceKind::Explainer,
         _ => SurfaceKind::LearningActivity,
     };
     let raw: String = row.get(3)?;
@@ -95,14 +96,14 @@ pub fn create_surface(
         return Ok(id);
     }
     let (count, visuals): (usize, usize) = tx.query_row(
-        "SELECT count(*),coalesce(sum(kind IN ('chart','diagram')),0) FROM message_surfaces WHERE message_id=?1",
+        "SELECT count(*),coalesce(sum(kind IN ('chart','diagram','explainer')),0) FROM message_surfaces WHERE message_id=?1",
         [message_id], |r| Ok((r.get(0)?,r.get(1)?)),
     ).map_err(|e| e.to_string())?;
     if count >= 8 {
         return Err("This response has reached its activity/surface limit.".into());
     }
     if kind != SurfaceKind::LearningActivity && visuals >= MAX_VISUALS {
-        return Err("A response can contain at most three charts or diagrams.".into());
+        return Err("A response can contain at most three visual surfaces (charts, diagrams or explainers).".into());
     }
     let id = new_id();
     tx.execute("INSERT INTO message_surfaces(id,message_id,kind,payload_json,sequence,tool_run_id,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![id,message_id,kind.as_str(),raw,count,run_id,now()]).map_err(|e|e.to_string())?;

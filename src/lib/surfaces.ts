@@ -1,3 +1,23 @@
+import {
+  fields,
+  record,
+  text,
+  optional,
+  finite,
+  identifier,
+  list,
+  type RecordValue,
+} from './surface-validation';
+import { isVisualRole, type VisualRole } from './visual-roles';
+import { validateExplainer, type ExplainerSpec } from './explainers';
+export type { VisualRole } from './visual-roles';
+export type {
+  ExplainerSpec,
+  SequenceExplainer,
+  ComparisonExplainer,
+  StateBoardExplainer,
+} from './explainers';
+
 /** Semantic response data. Validate persisted/native input again before rendering. */
 export type RequestMode = 'study' | 'visual';
 export type ValueFormat = 'raw' | 'integer' | 'compact' | 'percent';
@@ -19,16 +39,19 @@ interface ChartBase {
 export type ChartSpec =
   (ChartBase & { type: 'bar' | 'line' | 'scatter' }) | (ChartBase & { type: 'pie' });
 export interface DiagramNode {
+  role?: VisualRole | null;
   id: string;
   label: string;
   description?: string | null;
 }
 export interface DiagramEdge {
+  role?: VisualRole | null;
   from: string;
   to: string;
   label?: string | null;
 }
 export interface TimelineEvent {
+  role?: VisualRole | null;
   id: string;
   label: string;
   detail?: string | null;
@@ -50,10 +73,11 @@ interface ActivityBase {
 export type LearningActivity =
   | (ActivityBase & { answerType: 'short_text' })
   | (ActivityBase & { answerType: 'multiple_choice'; choices: { id: string; label: string }[] });
-export type SurfaceKind = 'chart' | 'diagram' | 'learning_activity';
+export type SurfaceKind = 'chart' | 'diagram' | 'explainer' | 'learning_activity';
 type SurfaceContent =
   | { kind: 'chart'; payload: ChartSpec }
   | { kind: 'diagram'; payload: DiagramSpec }
+  | { kind: 'explainer'; payload: ExplainerSpec }
   | { kind: 'learning_activity'; payload: LearningActivity };
 export type MessageSurface = {
   id: string;
@@ -61,20 +85,6 @@ export type MessageSurface = {
   sequence: number;
   createdAt: string;
 } & (SurfaceContent | { kind: SurfaceKind; invalid: true });
-type RecordValue = Record<string, unknown>;
-function record(value: unknown): value is RecordValue {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-function fields(value: unknown, allowed: string[]): value is RecordValue {
-  return record(value) && Object.keys(value).every((key) => allowed.includes(key));
-}
-const text = (v: unknown, max: number): v is string =>
-  typeof v === 'string' && !!v.trim() && [...v].length <= max;
-const optional = (v: unknown, max: number) => v == null || text(v, max);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-const identifier = (v: unknown): v is string => text(v, 80) && /^[a-zA-Z0-9_-]+$/.test(v);
-const list = (v: unknown, min: number, max: number): v is unknown[] =>
-  Array.isArray(v) && v.length >= min && v.length <= max;
 function chart(value: unknown): value is ChartSpec {
   if (
     !fields(value, ['type', 'title', 'description', 'xLabel', 'series', 'data']) ||
@@ -129,11 +139,12 @@ function diagram(value: unknown): value is DiagramSpec {
     return (
       value.events.every(
         (e) =>
-          fields(e, ['id', 'label', 'detail', 'order']) &&
+          fields(e, ['id', 'label', 'detail', 'order', 'role']) &&
           identifier(e.id) &&
           text(e.label, 160) &&
           optional(e.detail, 500) &&
-          finite(e.order),
+          finite(e.order) &&
+          isVisualRole(e.role),
       ) && new Set(value.events.map((e) => (e as RecordValue).id)).size === value.events.length
     );
   }
@@ -147,10 +158,11 @@ function diagram(value: unknown): value is DiagramSpec {
   if (
     !value.nodes.every(
       (n) =>
-        fields(n, ['id', 'label', 'description']) &&
+        fields(n, ['id', 'label', 'description', 'role']) &&
         identifier(n.id) &&
         text(n.label, 160) &&
-        optional(n.description, 500),
+        optional(n.description, 500) &&
+        isVisualRole(n.role),
     )
   )
     return false;
@@ -159,12 +171,13 @@ function diagram(value: unknown): value is DiagramSpec {
     ids.size !== value.nodes.length ||
     !value.edges.every(
       (e) =>
-        fields(e, ['from', 'to', 'label']) &&
+        fields(e, ['from', 'to', 'label', 'role']) &&
         typeof e.from === 'string' &&
         typeof e.to === 'string' &&
         ids.has(e.from) &&
         ids.has(e.to) &&
-        optional(e.label, 160),
+        optional(e.label, 160) &&
+        isVisualRole(e.role),
     )
   )
     return false;
@@ -225,6 +238,7 @@ export function parseSurface(value: MessageSurface): MessageSurface {
     if (
       (value.kind === 'chart' && chart(value.payload)) ||
       (value.kind === 'diagram' && diagram(value.payload)) ||
+      (value.kind === 'explainer' && validateExplainer(value.payload)) ||
       (value.kind === 'learning_activity' && activity(value.payload))
     )
       return value;

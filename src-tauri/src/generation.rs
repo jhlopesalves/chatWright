@@ -40,7 +40,7 @@ impl RequestPolicy {
             names.push("present_learning_activity");
         }
         if self.visual {
-            names.extend(["render_chart", "render_diagram"]);
+            names.extend(["render_chart", "render_diagram", "render_explainer"]);
         }
         names
     }
@@ -50,7 +50,10 @@ impl RequestPolicy {
             parts.push("Study mode: Build understanding incrementally. Use active recall and application when useful, explain when needed, and give feedback on the learner's attempts. Ask questions that test understanding without forcing a quiz into every response. Avoid revealing a full solution while the learner is attempting a task. Adapt difficulty to demonstrated understanding. Use present_learning_activity for useful structured questions, exercises or checkpoints; never include hidden solutions or grading keys.");
         }
         if self.visual {
-            parts.push("Visual mode: Use a visual when it materially improves comprehension; prefer prose when clearer. Use render_chart for quantitative data and render_diagram for processes, relationships, hierarchy or ordered progression. Accompany visuals with enough prose to interpret them. Use these trusted tools rather than emitting HTML or SVG as a substitute. At most three charts/diagrams may be created per response.");
+            parts.push("Visual mode: An explicit request for a visual or interactive explanation is a strong output requirement. Choose spatial structure, semantic emphasis and user-controlled steps: render_chart for quantitative relationships; render_diagram for genuine graphs, hierarchies and timelines; render_explainer for indexed sequences, slices/ranges, iteration, changing algorithm state, before/after comparisons and memory/binding/ownership models. For indexing, slicing and iteration over an array, use a sequence explainer with aligned indices, ranges and moving pointers. Do not replace a naturally spatial explanation with a vertical list of text cards or generic graph nodes. Add concise interpretation without repeating every visual detail in prose. Prefer native visual tools when their bounded grammar expresses the concept well; use the existing sandboxed HTML/CSS/JavaScript Artifact route for bespoke interaction that genuinely exceeds it, such as draggable regression points or a custom simulation. Native surfaces never accept raw HTML/SVG, CSS, JavaScript, URLs or model-controlled coordinates. At most three visual surfaces (charts, diagrams and explainers combined) per response.");
+        }
+        if self.study && self.visual {
+            parts.push("Use visuals as teaching objects, not decoration. Where useful, let the learner inspect or step through the representation before reasoning about it. A follow-up learning activity is optional; do not force a quiz or visual into every explanation.");
         }
         parts.join("\n\n")
     }
