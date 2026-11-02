@@ -114,6 +114,8 @@ export interface Message {
   estimatedCostUsd: number | null;
   costSource: 'provider-reported' | 'local-estimate' | 'mixed-accounted' | null;
   pricingSnapshot: {
+    incomplete?: boolean;
+    usageIncomplete?: boolean;
     provenance?: ModelProvenance;
     applied?: unknown;
     model?: { provenance?: ModelProvenance } | null;
@@ -122,7 +124,21 @@ export interface Message {
   error: string | null;
   attachments?: Attachment[];
   historyCopy?: boolean;
+  toolRuns?: ToolRun[];
   web?: WebResult | null;
+}
+export interface ToolRun {
+  id: string;
+  callId: string;
+  toolName: string;
+  arguments: unknown;
+  result: unknown | null;
+  status: 'requested' | 'running' | 'complete' | 'failed' | 'cancelled';
+  sequence: number;
+  providerRequestId: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
 }
 export interface WebSource {
   id: string;
@@ -151,7 +167,7 @@ export interface WebActivity {
 export interface WebCost {
   reportedCostUsd: number | null;
   estimatedCostUsd: number | null;
-  costSource: 'provider-reported' | 'local-estimate' | null;
+  costSource: 'provider-reported' | 'local-estimate' | 'mixed-accounted' | null;
   includedInReportedTotal: boolean;
   unknown: boolean;
   pricingSnapshot: Record<string, unknown> | null;
@@ -167,7 +183,7 @@ export interface WebResult {
   warning: string | null;
   cost: WebCost;
 }
-export type AttachmentKind = 'text' | 'image' | 'pdf';
+export type AttachmentKind = 'text' | 'document' | 'spreadsheet' | 'presentation' | 'image' | 'pdf';
 export interface Attachment {
   id: string;
   originalName: string;
@@ -237,6 +253,7 @@ export interface ModelPricing {
   }[];
 }
 export interface ModelMetadata {
+  tools?: { supportsFunctions: boolean | null; capabilitySource?: ModelProvenance };
   web?: {
     supportsTools: boolean | null;
     supportsWebSearch: boolean | null;

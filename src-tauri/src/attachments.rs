@@ -27,6 +27,7 @@ pub struct Limits {
     pub max_file_bytes: u64,
     pub max_combined_bytes: u64,
     pub max_text_bytes: u64,
+    pub max_extraction_bytes: usize,
     pub chunk_bytes: usize,
     pub max_image_pixels: u64,
 }
@@ -93,16 +94,33 @@ pub fn file_type(name: &str) -> AppResult<(&'static str, &'static str)> {
     {
         return Err("Invalid attachment filename".into());
     }
-    match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
-        "txt" => Ok(("text", "text/plain")),
-        "md" | "markdown" => Ok(("text", "text/markdown")),
-        "pdf" => Ok(("pdf", "application/pdf")),
-        "png" => Ok(("image", "image/png")),
-        "jpg" | "jpeg" => Ok(("image", "image/jpeg")),
-        "webp" => Ok(("image", "image/webp")),
-        "gif" => Ok(("image", "image/gif")),
-        _ => Err("Unsupported attachment type. Use PDF, TXT, Markdown, PNG, JPEG, WEBP or a non-animated GIF.".into()),
+    #[derive(Deserialize)]
+    struct FileType {
+        kind: String,
+        mime: String,
     }
+    static TYPES: OnceLock<HashMap<String, FileType>> = OnceLock::new();
+    let types = TYPES.get_or_init(|| {
+        serde_json::from_str(include_str!("../../src/lib/attachment-types.json"))
+            .expect("valid attachment types")
+    });
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    types.get(&extension).map(|t|(t.kind.as_str(),t.mime.as_str())).ok_or_else(||"Unsupported attachment extension. Use a supported text/source, Office, PDF or image file.".into())
+}
+
+pub fn is_office(kind: &str) -> bool {
+    matches!(kind, "document" | "spreadsheet" | "presentation")
+}
+
+/// Persisted extraction belongs to the immutable original hash. Missing or
+/// obsolete extraction fails explicitly rather than silently reparsing history.
+pub fn extracted_text(db: &Db, id: &str) -> AppResult<String> {
+    db::with_db(db, |c| {
+        c.query_row("SELECT text FROM attachment_extractions WHERE attachment_id=?1 AND extractor_version=1",[id],|r|r.get(0))
+    })
 }
 
 struct Upload {
@@ -139,7 +157,7 @@ impl Store {
             return Err(format!(
                 "{name} exceeds Personal Chat's {} attachment limit",
                 if kind == "text" {
-                    "256 KiB text"
+                    "2 MiB text"
                 } else {
                     "10 MiB"
                 }
@@ -227,16 +245,32 @@ impl Store {
             drop(upload.file);
             let bytes = fs::read(&part).map_err(|e| e.to_string())?;
             let (kind, mime) = file_type(&upload.name)?;
-            let thumbnail = validate_bytes(kind, mime, &bytes)?;
+            let extraction = if is_office(kind) {
+                Some(crate::extraction::extract(&upload.name, &bytes)?)
+            } else {
+                None
+            };
+            let thumbnail = if extraction.is_some() {
+                None
+            } else {
+                validate_bytes(kind, mime, &bytes)?
+            };
             let stored = self.path(id, "")?;
             fs::rename(&part, &stored).map_err(|e| e.to_string())?;
             if let Some(thumbnail) = thumbnail {
                 fs::write(self.path(id, ".thumb.png")?, thumbnail).map_err(|e| e.to_string())?;
             }
-            db::with_db(db, |c| {
-                c.execute("INSERT INTO attachments(id,original_name,mime_type,kind,storage_name,size_bytes,sha256,created_at) VALUES (?1,?2,?3,?4,?1,?5,?6,?7)", params![id,upload.name,mime,kind,bytes.len() as u64,format!("{:x}",Sha256::digest(&bytes)),db::now()])?;
+            let mut connection = db.lock().map_err(|_| "Database lock failed")?;
+            let tx = connection.transaction().map_err(|e| e.to_string())?;
+            (|| -> rusqlite::Result<()> {
+                tx.execute("INSERT INTO attachments(id,original_name,mime_type,kind,storage_name,size_bytes,sha256,created_at) VALUES (?1,?2,?3,?4,?1,?5,?6,?7)", params![id,upload.name,mime,kind,bytes.len() as u64,format!("{:x}",Sha256::digest(&bytes)),db::now()])?;
+                if let Some(extraction) = &extraction {
+                    tx.execute("INSERT INTO attachment_extractions(attachment_id,extractor,extractor_version,text,metadata_json,created_at) VALUES (?1,?2,1,?3,?4,?5)",params![id,extraction.extractor,extraction.text,extraction.metadata.to_string(),db::now()])?;
+                }
                 Ok(())
-            })?;
+            })().map_err(|e|e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            drop(connection);
             get(db, id)
         })();
         if result.is_err() {
@@ -393,7 +427,7 @@ fn validate_bytes(kind: &str, mime: &str, bytes: &[u8]) -> AppResult<Option<Vec<
             || bytes.contains(&0)
         {
             return Err(
-                "Text attachments must be UTF-8 without NUL bytes and at most 256 KiB".into(),
+                "Text attachments must be UTF-8 without NUL bytes and at most 2 MiB".into(),
             );
         }
         return Ok(None);
@@ -500,7 +534,7 @@ pub fn validate_modalities(
 ) -> AppResult<()> {
     for attachment in visible_history(history).flat_map(|m| &m.attachments) {
         let modality = match attachment.kind.as_str() {
-            "text" => continue,
+            "text" | "document" | "spreadsheet" | "presentation" => continue,
             "image" => "image",
             "pdf" if provider == "openrouter" => continue,
             "pdf" => "file",
@@ -515,7 +549,96 @@ pub fn validate_modalities(
     Ok(())
 }
 
+fn text_label(attachment: &Attachment) -> String {
+    format!(
+        "Attached user {}: {}\nThe next text part is {}.",
+        if attachment.kind == "text" {
+            "file"
+        } else {
+            &attachment.kind
+        },
+        attachment.original_name,
+        if attachment.kind == "text" {
+            "this file's contents"
+        } else {
+            "the complete locally extracted contents"
+        }
+    )
+}
+
+/// Two bounded queries per preparation, independent of file/message count.
+/// Read lengths first so highly compressed workbooks cannot collectively force
+/// a large allocation before the conservative model-context guard rejects them.
+fn history_extractions(
+    db: &Db,
+    history: &[Message],
+    model: Option<&Model>,
+    instructions: &str,
+    reserved_output: u64,
+    total: u64,
+) -> AppResult<HashMap<String, String>> {
+    let ids: std::collections::BTreeSet<_> = visible_history(history)
+        .flat_map(|m| &m.attachments)
+        .filter(|a| is_office(&a.kind))
+        .map(|a| a.id.as_str())
+        .collect();
+    let selection = serde_json::to_string(&ids).map_err(|e| e.to_string())?;
+    let lengths: HashMap<String, u64> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        db::with_db(db, |c| {
+            let mut stmt=c.prepare("SELECT attachment_id,length(CAST(text AS BLOB)) FROM attachment_extractions WHERE extractor_version=1 AND attachment_id IN (SELECT value FROM json_each(?1))")?;
+            let result = stmt
+                .query_map([&selection], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect();
+            result
+        })?
+    };
+    let mut text_bytes = instructions.len() as u64;
+    for message in visible_history(history) {
+        text_bytes = text_bytes.saturating_add(message.content.len() as u64);
+        for attachment in &message.attachments {
+            let size = if attachment.kind == "text" {
+                attachment.size_bytes
+            } else if is_office(&attachment.kind) {
+                *lengths.get(&attachment.id).ok_or(
+                    "Missing or obsolete local Office extraction; select the original file again",
+                )?
+            } else {
+                continue;
+            };
+            text_bytes = text_bytes
+                .saturating_add(size)
+                .saturating_add(text_label(attachment).len() as u64);
+        }
+    }
+    // UTF-8 bytes conservatively bound ordinary byte-based text tokens; binary
+    // image/PDF tokens remain provider-specific, as in the existing preflight.
+    if total > 0 {
+        let available = model.and_then(|m| m.context_length).map(|context| {
+            context.saturating_sub(i64::try_from(reserved_output.max(1024)).unwrap_or(i64::MAX))
+        });
+        if available.is_some_and(|n| n < 0 || text_bytes > n as u64) {
+            return Err("The full text input exceeds this model's conservative context allowance. Use a larger-context model or a smaller file; no content was truncated.".into());
+        }
+        if available.is_none() && text_bytes > 16_384 {
+            return Err("This model's context limit is unverified. Use a documented model for this much attached text; no content was truncated.".into());
+        }
+    }
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    db::with_db(db, |c| {
+        let mut stmt=c.prepare("SELECT attachment_id,text FROM attachment_extractions WHERE extractor_version=1 AND attachment_id IN (SELECT value FROM json_each(?1))")?;
+        let result = stmt
+            .query_map([&selection], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect();
+        result
+    })
+}
+
 pub fn prepare_history(
+    db: &Db,
     store: &Store,
     provider: &str,
     model: Option<&Model>,
@@ -531,12 +654,12 @@ pub fn prepare_history(
     if total > limits().max_combined_bytes {
         return Err("Conversation attachments exceed the 20 MiB replay limit. Branch before the excess attachments or start a new chat.".into());
     }
-    let mut text_bytes = instructions.len();
+    let extractions =
+        history_extractions(db, history, model, instructions, reserved_output, total)?;
     for message in history
         .iter_mut()
         .filter(|m| m.role == "user" || m.status == "complete")
     {
-        text_bytes += message.content.len();
         if message.attachments.is_empty() {
             continue;
         }
@@ -549,12 +672,18 @@ pub fn prepare_history(
         for attachment in &message.attachments {
             let bytes = store.read(attachment)?;
             match attachment.kind.as_str() {
-                "text" => {
-                    let text = String::from_utf8(bytes).map_err(|_| "Attachment is not UTF-8")?;
-                    text_bytes += text.len() + attachment.original_name.len() + 80;
+                "text" | "document" | "spreadsheet" | "presentation" => {
+                    let text = if attachment.kind == "text" {
+                        String::from_utf8(bytes).map_err(|_| "Attachment is not UTF-8")?
+                    } else {
+                        extractions
+                            .get(&attachment.id)
+                            .ok_or("Missing local Office extraction")?
+                            .clone()
+                    };
                     // A separate header and content part preserve every file byte
                     // and its order without interpolating it into instructions.
-                    parts.push(json!({"type":text_type,"text":format!("Attached user file: {}\nThe next text part is this file's contents.",attachment.original_name)}));
+                    parts.push(json!({"type":text_type,"text":text_label(attachment)}));
                     parts.push(json!({"type":text_type,"text":text}));
                 }
                 "image" => {
@@ -577,20 +706,6 @@ pub fn prepare_history(
             }
         }
         message.input_content = Some(json!(parts));
-    }
-    // UTF-8 byte count is a conservative upper bound for ordinary byte-based
-    // text tokenisers. This guard is intentionally conservative, never truncates,
-    // and does not pretend to estimate image/PDF tokens or monetary cost.
-    if total > 0 {
-        let available = model.and_then(|m| m.context_length).map(|context| {
-            context.saturating_sub(i64::try_from(reserved_output.max(1024)).unwrap_or(i64::MAX))
-        });
-        if available.is_some_and(|available| text_bytes as i64 > available) {
-            return Err("The full text input exceeds this model's conservative context allowance. Use a larger-context model or a smaller file; no content was truncated.".into());
-        }
-        if available.is_none() && text_bytes > 16_384 {
-            return Err("This model's context limit is unverified. Use a documented model for this much attached text.".into());
-        }
     }
     Ok(())
 }
@@ -1077,7 +1192,7 @@ mod tests {
             assert!(!conn.prepare("PRAGMA foreign_key_check")?.exists([])?);
             assert_eq!(
                 conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-                8
+                10
             );
             assert_eq!(
                 conn.query_row("SELECT count(*) FROM attachments", [], |r| r
@@ -1151,6 +1266,7 @@ mod tests {
         db::insert_user_message(&f.db, &start.conversation.id, "Continue", &[]).unwrap();
         let mut history = db::list_messages(&f.db, &start.conversation.id).unwrap();
         prepare_history(
+            &f.db,
             &f.store,
             "openai",
             Some(&direct("gpt-4o")),
@@ -1201,6 +1317,7 @@ mod tests {
         router.provider_id = "openrouter".into();
         router.metadata["inputModalities"] = json!(["text", "image", "file"]);
         prepare_history(
+            &f.db,
             &f.store,
             "openrouter",
             Some(&router),
@@ -1250,6 +1367,7 @@ mod tests {
         let text = f.attach("note.txt", b"Verbatim\n");
         let mut text_history = vec![db::draft_message("c", "", vec![text])];
         prepare_history(
+            &f.db,
             &f.store,
             "openai",
             Some(&direct("future-model")),
@@ -1264,6 +1382,7 @@ mod tests {
         assert!(validate_modalities("openrouter", Some(&text_only), &history).is_ok());
         text_only.context_length = Some(1024);
         assert!(prepare_history(
+            &f.db,
             &f.store,
             "openai",
             Some(&text_only),
@@ -1276,6 +1395,7 @@ mod tests {
         text_only.context_length = Some(4096);
         text_history[0].content = "x".repeat(2900);
         prepare_history(
+            &f.db,
             &f.store,
             "openai",
             Some(&text_only),
@@ -1285,6 +1405,7 @@ mod tests {
         )
         .unwrap();
         assert!(prepare_history(
+            &f.db,
             &f.store,
             "openai",
             Some(&text_only),
@@ -1299,7 +1420,7 @@ mod tests {
     fn malformed_files_paths_hashes_size_and_abandoned_uploads_are_rejected_or_cleaned() {
         let f = Fixture::new();
         assert!(f.store.begin("../escape.txt".into(), 4).is_err());
-        assert!(f.store.begin("office.docx".into(), 4).is_err());
+        assert!(f.store.begin("office.docm".into(), 4).is_err());
         assert!(f
             .store
             .begin("huge.pdf".into(), limits().max_file_bytes + 1)
@@ -1410,5 +1531,157 @@ mod tests {
         f.store.cleanup(&f.db, false).unwrap();
         assert!(get(&f.db, &a.id).is_err());
         assert!(!f.store.path(&a.id, "").unwrap().exists());
+    }
+    #[test]
+    fn structured_and_source_allow_list_has_strict_utf8_nul_and_size_boundaries() {
+        let f = Fixture::new();
+        for ext in "csv tsv json jsonl ndjson yaml yml toml xml html htm css js mjs cjs jsx ts tsx py pyw r sql rs sh bash zsh c h cc cpp hpp java kt go".split_whitespace() {
+            let name=format!("source.{}",ext.to_uppercase());
+            let attachment=f.attach(&name,b"exact UTF-8\n  source");
+            assert_eq!(attachment.kind,"text");
+            assert_eq!(f.store.read(&attachment).unwrap(),b"exact UTF-8\n  source");
+        }
+        for name in [
+            "bad.doc",
+            "bad.ppt",
+            "bad.docm",
+            "bad.xlsm",
+            "bad.pptm",
+            "bad.unknown",
+            "bad.exe",
+        ] {
+            assert!(f.store.begin(name.into(), 2).is_err());
+        }
+        assert!(validate_bytes("text", "text/plain", b"\xff").is_err());
+        assert!(validate_bytes("text", "text/plain", b"a\0b").is_err());
+        assert!(f
+            .store
+            .begin("large.csv".into(), limits().max_text_bytes + 1)
+            .is_err());
+        let maximum = vec![b'a'; limits().max_text_bytes as usize];
+        assert_eq!(
+            f.attach("maximum.csv", &maximum).size_bytes,
+            limits().max_text_bytes
+        );
+    }
+    #[test]
+    fn office_ingestion_persists_extraction_replays_without_parsing_and_cascades() {
+        use crate::extraction::tests::{pptx, sample_docx, sample_xls, sample_xlsx, SHEET, SLIDE};
+        let f = Fixture::new();
+        let mut files = Vec::new();
+        for (name, bytes, kind) in [
+            ("report.docx", sample_docx(), "document"),
+            ("survey.xlsx", sample_xlsx(SHEET), "spreadsheet"),
+            ("legacy.xls", sample_xls(2, 2), "spreadsheet"),
+            ("deck.pptx", pptx(SLIDE), "presentation"),
+        ] {
+            let a = f.attach(name, &bytes);
+            assert_eq!(a.kind, kind);
+            assert_eq!(f.store.read(&a).unwrap(), bytes);
+            assert!(!extracted_text(&f.db, &a.id).unwrap().is_empty());
+            files.push(a);
+        }
+        let mut model = direct("gpt-4o");
+        model.context_length = Some(100_000);
+        model.metadata["inputModalities"] = json!(["text"]);
+        let mut history = vec![db::draft_message("pending", "Compare", files.clone())];
+        for provider in ["openai", "openrouter"] {
+            prepare_history(
+                &f.db,
+                &f.store,
+                provider,
+                Some(&model),
+                &mut history,
+                "",
+                1024,
+            )
+            .unwrap();
+            let text = history[0].input_content.as_ref().unwrap().to_string();
+            for name in ["report.docx", "survey.xlsx", "deck.pptx"] {
+                assert!(text.contains(name));
+            }
+            assert!(
+                text.contains("Introduction")
+                    && text.contains("Responses")
+                    && text.contains("Slide 1")
+            );
+            assert!(!text.contains("file_data"));
+        }
+        // A persisted canonical extraction is the request source of truth; no
+        // ZIP parser runs when replaying subsequent turns or opening previews.
+        db::with_db(&f.db,|c|{c.execute("UPDATE attachment_extractions SET text='Persisted canonical sentinel' WHERE attachment_id=?1",[&files[0].id])?;Ok(())}).unwrap();
+        prepare_history(
+            &f.db,
+            &f.store,
+            "openai",
+            Some(&model),
+            &mut history,
+            "",
+            1024,
+        )
+        .unwrap();
+        assert!(history[0]
+            .input_content
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains("Persisted canonical sentinel"));
+        model.context_length = Some(1025);
+        assert!(prepare_history(
+            &f.db,
+            &f.store,
+            "openai",
+            Some(&model),
+            &mut history,
+            "",
+            1024
+        )
+        .unwrap_err()
+        .contains("no content was truncated"));
+        let ids: Vec<_> = files.iter().map(|a| a.id.clone()).collect();
+        let start = db::start_chat_with_attachments(&f.db, start_input(), "Files", &ids).unwrap();
+        let branch =
+            db::branch_conversation(&f.db, &start.conversation.id, &start.user.id).unwrap();
+        db::delete_conversation(&f.db, &start.conversation.id).unwrap();
+        f.store.cleanup(&f.db, false).unwrap();
+        assert!(extracted_text(&f.db, &ids[0]).is_ok());
+        db::delete_conversation(&f.db, &branch.id).unwrap();
+        f.store.cleanup(&f.db, false).unwrap();
+        assert!(extracted_text(&f.db, &ids[0]).is_err());
+        assert_eq!(
+            db::with_db(&f.db, |c| c.query_row(
+                "SELECT count(*) FROM attachment_extractions",
+                [],
+                |r| r.get::<_, i64>(0)
+            ))
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            db::with_db(&f.db, |c| c.query_row(
+                "SELECT count(*) FROM pragma_foreign_key_check",
+                [],
+                |r| r.get::<_, i64>(0)
+            ))
+            .unwrap(),
+            0
+        );
+    }
+    #[test]
+    fn failed_extraction_never_registers_original_or_partial_text() {
+        let f = Fixture::new();
+        let id = f.store.begin("bad.docx".into(), 3).unwrap();
+        f.store.append(&id, b"bad").unwrap();
+        assert!(f.store.finish(&f.db, &id).is_err());
+        assert!(!f.store.path(&id, "").unwrap().exists());
+        assert_eq!(
+            db::with_db(&f.db, |c| c.query_row(
+                "SELECT count(*) FROM attachments",
+                [],
+                |r| r.get::<_, i64>(0)
+            ))
+            .unwrap(),
+            0
+        );
     }
 }

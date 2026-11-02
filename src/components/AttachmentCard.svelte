@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { api, errorText } from '../lib/api';
-  import { fileSize } from '../lib/attachments';
+  import { fileSize, attachmentLabel, isTextInput } from '../lib/attachments';
   import type { Attachment } from '../lib/types';
   import Dialog from './Dialog.svelte';
   import MarkdownContent from './MarkdownContent.svelte';
@@ -12,6 +12,7 @@
   let preview: string | null = null;
   let text = '';
   let raw = false;
+  let shortened = false;
   let error = '';
   let previewOpen = false;
   let busy = false;
@@ -74,8 +75,10 @@
       if (attachment.kind === 'pdf') {
         const bytes = Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
         preview = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      } else if (attachment.kind === 'text') text = value;
-      else preview = value;
+      } else if (isTextInput(attachment.kind)) {
+        text = value.slice(0, 64 * 1024);
+        shortened = value.length > text.length;
+      } else preview = value;
     } catch (e) {
       if (current === request && alive) error = errorText(e);
     } finally {
@@ -100,16 +103,17 @@
     </button>{/if}
   <div class="attachment-label">
     <strong>{attachment.originalName}</strong><small
-      >{attachment.kind === 'pdf' ? 'PDF' : attachment.kind === 'image' ? 'Image' : 'Text'} · {fileSize(
-        attachment.sizeBytes,
-      )}</small
+      >{attachmentLabel(attachment.kind)} · {fileSize(attachment.sizeBytes)}</small
     >
   </div>
   {#if attachment.kind !== 'image'}<button
       class="subtle"
       type="button"
       onclick={openPreview}
-      aria-label={`Preview ${attachment.originalName}`}>Preview</button
+      aria-label={`Preview ${attachment.originalName}`}
+      >{attachment.kind === 'text' || attachment.kind === 'pdf'
+        ? 'Preview'
+        : 'Preview extracted text'}</button
     >{/if}
   {#if error && !previewOpen}<p class="error small" role="alert">{error}</p>{/if}
 </div>
@@ -129,19 +133,25 @@
         <iframe class="pdf-preview" src={preview} title={`PDF preview: ${attachment.originalName}`}
         ></iframe>
       {:else}<p role="status">PDF preview is unavailable on this device.</p>{/if}
-    {:else if attachment.kind === 'text'}
+    {:else if isTextInput(attachment.kind)}
+      {#if shortened}<p class="hint">
+          Preview shortened to 65,536 characters. The model receives the complete input or an
+          explicit error.
+        </p>{/if}
       <div class="scope-switch" role="group" aria-label="Text preview format">
         <button aria-pressed={!raw} onclick={() => (raw = false)}>Rendered</button><button
           aria-pressed={raw}
           onclick={() => (raw = true)}>Raw text</button
         >
       </div>
-      {#if raw}<pre
-          class="raw-preview">{text}</pre>{:else if attachment.mimeType === 'text/markdown'}<MarkdownContent
-          content={text}
-        />{:else}<MarkdownContent
-          content={text}
-          codeLanguage={textFileLanguage(attachment.originalName)}
-        />{/if}
+      <div class="attachment-preview-content">
+        {#if raw}<pre
+            class="raw-preview">{text}</pre>{:else if attachment.mimeType === 'text/markdown'}<MarkdownContent
+            content={text}
+          />{:else}<MarkdownContent
+            content={text}
+            codeLanguage={textFileLanguage(attachment.originalName)}
+          />{/if}
+      </div>
     {/if}
   </Dialog>{/if}

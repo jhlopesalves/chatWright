@@ -1,4 +1,5 @@
 import limits from './attachment-limits.json';
+import registeredTypes from './attachment-types.json';
 import type { Attachment, AttachmentKind, Message, Model } from './types';
 export { limits as attachmentLimits };
 
@@ -9,19 +10,19 @@ export interface DraftAttachment {
   previewUrl: string | null;
 }
 
-const types: Record<string, { kind: AttachmentKind; mime: string[] }> = {
-  txt: { kind: 'text', mime: ['text/plain'] },
-  md: { kind: 'text', mime: ['text/markdown', 'text/plain', 'text/x-markdown'] },
-  markdown: { kind: 'text', mime: ['text/markdown', 'text/plain', 'text/x-markdown'] },
-  pdf: { kind: 'pdf', mime: ['application/pdf'] },
-  png: { kind: 'image', mime: ['image/png'] },
-  jpg: { kind: 'image', mime: ['image/jpeg'] },
-  jpeg: { kind: 'image', mime: ['image/jpeg'] },
-  webp: { kind: 'image', mime: ['image/webp'] },
-  gif: { kind: 'image', mime: ['image/gif'] },
-};
-export const attachmentAccept =
-  '.pdf,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,.gif,application/pdf,text/plain,text/markdown,image/png,image/jpeg,image/webp,image/gif';
+const types = Object.fromEntries(
+  Object.entries(registeredTypes).map(([extension, type]) => [
+    extension,
+    { kind: type.kind as AttachmentKind, mime: [type.mime] },
+  ]),
+);
+export const attachmentAccept = Object.keys(types)
+  .map((extension) => `.${extension}`)
+  .join(',');
+export const isTextInput = (kind: AttachmentKind) =>
+  ['text', 'document', 'spreadsheet', 'presentation'].includes(kind);
+export const attachmentLabel = (kind: AttachmentKind) =>
+  kind === 'pdf' ? 'PDF' : kind[0].toUpperCase() + kind.slice(1);
 
 /** Read only the paste event. Items and files often expose the same images;
  * prefer usable items as a group, falling back only when none can be read. */
@@ -86,15 +87,18 @@ export function selectAttachments(current: DraftAttachment[], files: File[]): Dr
     const type = types[file.name.split('.').at(-1)?.toLowerCase() ?? ''];
     if (
       !type ||
-      (file.type && file.type !== 'application/octet-stream' && !type.mime.includes(file.type))
+      (type.kind !== 'text' &&
+        file.type &&
+        file.type !== 'application/octet-stream' &&
+        !type.mime.includes(file.type))
     )
       throw new Error(
-        `${file.name}: unsupported extension or file type. Use PDF, TXT, Markdown, PNG, JPEG, WEBP or non-animated GIF.`,
+        `${file.name}: unsupported extension or file type. Use a supported text/source, Office, PDF or image file.`,
       );
     if (file.size > limits.maxFileBytes)
       throw new Error(`${file.name} exceeds the 10 MiB attachment limit.`);
     if (type.kind === 'text' && file.size > limits.maxTextBytes)
-      throw new Error(`${file.name} exceeds the 256 KiB text attachment limit.`);
+      throw new Error(`${file.name} exceeds the 2 MiB text attachment limit.`);
     return { file, kind: type.kind };
   });
   return [
@@ -133,7 +137,7 @@ export function compatibilityError(
 ): string {
   for (const attachment of attachments) {
     if (
-      attachment.kind === 'text' ||
+      isTextInput(attachment.kind) ||
       (attachment.kind === 'pdf' && (model?.providerId ?? providerId) === 'openrouter')
     )
       continue;

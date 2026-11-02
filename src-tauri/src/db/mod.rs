@@ -10,7 +10,9 @@ mod messages;
 mod models;
 mod search;
 mod settings;
+mod tool_runs;
 mod usage;
+pub use tool_runs::{request_tool_run, update_tool_run};
 
 #[cfg(test)]
 mod test_support;

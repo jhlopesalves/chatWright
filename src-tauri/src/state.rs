@@ -7,5 +7,6 @@ pub(crate) struct AppState {
     pub(crate) db: Arc<db::Db>,
     pub(crate) client: reqwest::Client,
     pub(crate) generations: Arc<Mutex<Generations>>,
+    pub(crate) tools: Arc<crate::tools::ToolRegistry>,
     pub(crate) attachments: attachments::Store,
 }

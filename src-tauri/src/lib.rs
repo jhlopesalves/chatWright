@@ -4,9 +4,14 @@ mod attachments;
 mod commands;
 mod cost;
 mod db;
+mod extraction;
 mod generation;
+#[cfg(test)]
+mod loop_tests;
+mod orchestration;
 mod providers;
 mod state;
+mod tools;
 mod web;
 
 use generation::Generations;
@@ -25,6 +30,9 @@ pub fn run() {
             attachments.startup_cleanup(&database)?;
             let client = reqwest::Client::builder().build()?;
             app.manage(AppState {
+                tools: std::sync::Arc::new(
+                    crate::tools::ToolRegistry::new(vec![]).expect("valid empty tool registry"),
+                ),
                 db: Arc::new(database),
                 attachments,
                 client,

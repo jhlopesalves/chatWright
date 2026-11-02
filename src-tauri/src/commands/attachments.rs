@@ -81,7 +81,9 @@ pub(crate) fn attachment_image(
 pub(crate) fn attachment_preview(state: State<'_, AppState>, id: String) -> AppResult<String> {
     let attachment = attachments::get(&state.db, &id)?;
     let bytes = state.attachments.read(&attachment)?;
-    if attachment.kind == "text" {
+    if attachments::is_office(&attachment.kind) {
+        attachments::extracted_text(&state.db, &id)
+    } else if attachment.kind == "text" {
         String::from_utf8(bytes).map_err(|_| "Attachment is not UTF-8".into())
     } else if attachment.kind == "pdf" {
         Ok(base64::engine::general_purpose::STANDARD.encode(bytes))

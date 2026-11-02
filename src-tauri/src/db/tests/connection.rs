@@ -168,7 +168,7 @@ fn representative_v060_migration_preserves_text_attachments_and_off_defaults() {
         with_db(&database, |c| c
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
         .unwrap(),
-        8
+        10
     );
     assert_eq!(
         with_db(&database, |c| c.query_row(
@@ -240,7 +240,7 @@ fn representative_v052_migration_preserves_text_history_and_accounting() {
         with_db(&database, |c| c
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
         .unwrap(),
-        8
+        10
     );
     assert_eq!(
         with_db(&database, |c| c.query_row(
@@ -280,7 +280,7 @@ fn upgrades_existing_model_cache() {
                 |row| row.get::<_, i64>(0)
             ))
             .unwrap(),
-            8
+            10
         );
     }
     let _ = std::fs::remove_file(path);
@@ -392,7 +392,7 @@ fn v3_database_upgrades_and_assistant_deletion_preserves_every_chat_field() {
         with_db(&database, |c| c
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
         .unwrap(),
-        8
+        10
     );
     delete_assistant(&database, "a").unwrap();
     let chat = get_conversation(&database, "c").unwrap();

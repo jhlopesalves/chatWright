@@ -1,0 +1,190 @@
+{
+  "txt": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "md": {
+    "kind": "text",
+    "mime": "text/markdown"
+  },
+  "markdown": {
+    "kind": "text",
+    "mime": "text/markdown"
+  },
+  "csv": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "tsv": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "json": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "jsonl": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "ndjson": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "yaml": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "yml": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "toml": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "xml": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "html": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "htm": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "css": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "js": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "mjs": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "cjs": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "jsx": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "ts": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "tsx": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "py": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "pyw": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "r": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "sql": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "rs": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "sh": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "bash": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "zsh": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "c": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "h": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "cc": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "cpp": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "hpp": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "java": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "kt": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "go": {
+    "kind": "text",
+    "mime": "text/plain"
+  },
+  "docx": {
+    "kind": "document",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  },
+  "xlsx": {
+    "kind": "spreadsheet",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  },
+  "xls": {
+    "kind": "spreadsheet",
+    "mime": "application/vnd.ms-excel"
+  },
+  "pptx": {
+    "kind": "presentation",
+    "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  },
+  "pdf": {
+    "kind": "pdf",
+    "mime": "application/pdf"
+  },
+  "png": {
+    "kind": "image",
+    "mime": "image/png"
+  },
+  "jpg": {
+    "kind": "image",
+    "mime": "image/jpeg"
+  },
+  "jpeg": {
+    "kind": "image",
+    "mime": "image/jpeg"
+  },
+  "webp": {
+    "kind": "image",
+    "mime": "image/webp"
+  },
+  "gif": {
+    "kind": "image",
+    "mime": "image/gif"
+  }
+}

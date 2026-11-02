@@ -24,6 +24,7 @@ const query = new URLSearchParams(location.search);
 const count = Number(query.get('count') ?? 20);
 const rich = query.get('rich') === 'true';
 const batchA = query.get('batch') === 'a';
+const batchB = query.get('batch') === 'b';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
@@ -242,6 +243,39 @@ if (batchA && fixture.length >= 2) {
       '```html\n<h1>Second Artifact</h1><script>console.log("second")</script>\n```';
   }
 }
+if (batchB && fixture.length >= 2) {
+  const office: Attachment[] = (['document', 'spreadsheet', 'presentation'] as const).map(
+    (kind, index) => ({
+      id: `office-${index}`,
+      originalName: ['report.docx', 'survey.xlsx', 'deck.pptx'][index],
+      kind,
+      mimeType: 'application/octet-stream',
+      sizeBytes: 1024,
+      sha256: 'fixture',
+      createdAt: '2026-11-01',
+    }),
+  );
+  attachments.push(...office);
+  fixture[0].attachments = office;
+  fixture[0].content = 'Compare the locally extracted files.';
+  fixture[1].web = null;
+  fixture[1].content = 'The final answer contains no internal tool calls.';
+  fixture[1].toolRuns = [
+    {
+      id: 'run',
+      callId: 'call',
+      toolName: 'test_echo',
+      arguments: { text: 'Exact <script>inert</script>' },
+      result: { echo: 'Exact <script>inert</script>' },
+      status: 'complete',
+      sequence: 0,
+      providerRequestId: 'tool-request',
+      startedAt: '2026-11-01',
+      finishedAt: '2026-11-01',
+      error: null,
+    },
+  ];
+}
 if (mixed && fixture.length) {
   const message = fixture[fixture.length - 1];
   Object.assign(message, {
@@ -334,6 +368,11 @@ const updates = {
   }),
   attachmentImage: async () => image,
   attachmentPreview: async (id: string) => {
+    if (id.startsWith('office-'))
+      return (
+        '# Persisted extracted contents\n\nExact <script>inert</script>\n' +
+        'Complete extraction. '.repeat(4000)
+      );
     if (id === 'pdf') {
       const bytes = new Uint8Array(await (await fetch(pdfUrl)).arrayBuffer());
       return btoa(String.fromCharCode(...bytes));

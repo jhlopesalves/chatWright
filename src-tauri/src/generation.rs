@@ -108,6 +108,9 @@ mod tests {
         let first = db::create_conversation(&database, None, Some(("openai", "test"))).unwrap();
         let second = db::create_conversation(&database, None, Some(("openai", "test"))).unwrap();
         let state = Arc::new(AppState {
+            tools: std::sync::Arc::new(
+                crate::tools::ToolRegistry::new(vec![]).expect("valid empty tool registry"),
+            ),
             db: Arc::new(database),
             attachments: attachments::Store::new(path.with_extension("attachments")).unwrap(),
             client: reqwest::Client::new(),

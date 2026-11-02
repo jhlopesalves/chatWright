@@ -564,3 +564,14 @@
   overflow-wrap: anywhere;
   font-size: var(--text-control);
 }
+
+/* Long extracted/source lines must not expand the modal's implicit grid track. */
+.modal-backdrop:has(.attachment-preview-content) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.attachment-preview-content {
+  min-width: 0;
+  max-height: 55dvh;
+  overflow: auto;
+  flex-shrink: 0;
+}

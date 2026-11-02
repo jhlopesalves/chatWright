@@ -48,6 +48,38 @@ pub fn event_end(bytes: &[u8]) -> Option<(usize, usize)> {
     None
 }
 
+/// One provider invocation can finish an answer or request local functions.
+/// Continuation is adapter-owned; orchestration never interprets wire JSON.
+pub struct ProviderTurn {
+    pub completion: Completion,
+    pub tool_calls: Vec<crate::tools::ToolCall>,
+    /// Includes malformed/incomplete tool intent, whose text must stay hidden.
+    pub requests_local_tools: bool,
+    pub(super) continuation: serde_json::Value,
+}
+impl std::ops::Deref for ProviderTurn {
+    type Target = Completion;
+    fn deref(&self) -> &Completion {
+        &self.completion
+    }
+}
+impl std::ops::DerefMut for ProviderTurn {
+    fn deref_mut(&mut self) -> &mut Completion {
+        &mut self.completion
+    }
+}
+#[cfg(test)]
+impl ProviderTurn {
+    pub(crate) fn fixture(completion: Completion, tool_calls: Vec<crate::tools::ToolCall>) -> Self {
+        Self {
+            requests_local_tools: !tool_calls.is_empty(),
+            completion,
+            tool_calls,
+            continuation: serde_json::Value::Null,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::event_end;

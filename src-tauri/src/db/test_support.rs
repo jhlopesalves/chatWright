@@ -47,6 +47,14 @@ pub(super) fn memory_database() -> Db {
     ] {
         connection.execute_batch(migration).unwrap();
     }
+    connection
+        .execute_batch(include_str!(
+            "../../migrations/009_attachment_extractions.sql"
+        ))
+        .unwrap();
+    connection
+        .execute_batch(include_str!("../../migrations/010_tool_runs.sql"))
+        .unwrap();
     Mutex::new(connection)
 }
 

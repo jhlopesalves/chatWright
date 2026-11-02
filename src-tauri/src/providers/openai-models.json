@@ -37,6 +37,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -75,6 +85,16 @@
         "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
+      }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
       }
     }
   },
@@ -116,6 +136,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -155,6 +185,16 @@
         "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
+      }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
       }
     }
   },
@@ -197,6 +237,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -236,6 +286,16 @@
         "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
+      }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
       }
     }
   },
@@ -277,6 +337,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -309,6 +379,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -338,6 +418,16 @@
         "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
+      }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
       }
     }
   },
@@ -369,6 +459,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -398,6 +498,16 @@
         "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
+      }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
       }
     }
   },
@@ -429,6 +539,16 @@
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
       }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
+      }
     }
   },
   {
@@ -458,6 +578,16 @@
         "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
         "guideUrl": "https://developers.openai.com/api/docs/guides/tools-web-search",
         "verifiedAt": "2026-10-04"
+      }
+    },
+    "tools": {
+      "supportsFunctions": true,
+      "capabilitySource": {
+        "kind": "openai-documentation",
+        "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "guideUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+        "verifiedAt": "2026-11-01",
+        "confidence": "documented"
       }
     }
   }

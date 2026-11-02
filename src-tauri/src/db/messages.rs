@@ -35,6 +35,7 @@ pub struct Message {
     pub error: Option<String>,
     pub attachments: Vec<crate::attachments::Attachment>,
     pub history_copy: bool,
+    pub tool_runs: Vec<crate::tools::ToolRun>,
     pub web: Option<crate::web::WebResult>,
     /// Request-only structured content; never stored or returned to the webview.
     #[serde(skip_serializing)]
@@ -70,6 +71,7 @@ pub(super) fn message_row(row: &Row<'_>) -> rusqlite::Result<Message> {
         attachments: Vec::new(),
         history_copy: row.get(23)?,
         web: None,
+        tool_runs: Vec::new(),
         input_content: None,
         pricing_snapshot: row
             .get::<_, Option<String>>(22)?
@@ -110,6 +112,7 @@ pub fn draft_message(
         attachments,
         history_copy: false,
         web: None,
+        tool_runs: Vec::new(),
         input_content: None,
     }
 }
@@ -175,7 +178,7 @@ pub struct MessagePageInput {
     pub limit: Option<u32>,
 }
 
-/// Six SELECTs for a non-empty selection, for full provider history, one result,
+/// Seven SELECTs for a non-empty selection, for full provider history, one result,
 /// or a UI window. Reuse the bounded ID subquery for each relation, avoiding
 /// parameter limits and join multiplication. SQL fragments are internal only.
 fn load_selection(
@@ -302,6 +305,13 @@ fn load_selection(
         if let Some(web) = &mut messages[indices[&key]].web {
             web.activity.push(activity);
         }
+    }
+    let mut stmt = c.prepare(&format!("SELECT {},message_id FROM message_tool_runs WHERE message_id IN ({selected}) ORDER BY message_id,sequence",super::tool_runs::COLUMNS))?;
+    for row in stmt.query_map(bindings, |r| {
+        Ok((r.get::<_, String>(11)?, super::tool_runs::row(r)?))
+    })? {
+        let (key, run) = row?;
+        messages[indices[&key]].tool_runs.push(run);
     }
     page.messages = messages;
     Ok(page)
@@ -567,11 +577,11 @@ pub fn finish_message(db: &Db, id: &str, outcome: MessageOutcome<'_>) -> AppResu
         accounting.and_then(|a| a.pricing_snapshot.as_ref().map(ToString::to_string));
     let mut connection = db.lock().map_err(|_| "Database lock failed")?;
     let tx = connection.transaction().map_err(|e| e.to_string())?;
-    let updated = tx.execute("UPDATE messages SET content=?2,status=?3,model_id=COALESCE(?4,model_id),prompt_tokens=?5,completion_tokens=?6,reasoning_tokens=?7,cost_usd=?8,request_id=?9,error=?10,provider_state=?11,cached_input_tokens=?12,cache_write_input_tokens=?13,total_tokens=?14,service_tier=?15,reported_cost_usd=?16,estimated_cost_usd=?17,cost_source=?18,pricing_snapshot=?19 WHERE id=?1",
+    let updated = tx.execute("UPDATE messages SET content=?2,status=?3,model_id=COALESCE(?4,model_id),prompt_tokens=?5,completion_tokens=?6,reasoning_tokens=?7,cost_usd=?8,request_id=?9,error=?10,provider_state=?11,cached_input_tokens=?12,cache_write_input_tokens=?13,total_tokens=?14,service_tier=?15,reported_cost_usd=?16,estimated_cost_usd=?17,cost_source=?18,pricing_snapshot=?19,accounting_incomplete=?20 WHERE id=?1",
         params![id,outcome.content,outcome.status,outcome.model,outcome.prompt_tokens,outcome.completion_tokens,outcome.reasoning_tokens,outcome.cost_usd,outcome.request_id,outcome.error,outcome.provider_state,
             accounting.and_then(|a| a.cached_input_tokens),accounting.and_then(|a| a.cache_write_input_tokens),accounting.and_then(|a| a.total_tokens),
             accounting.and_then(|a| a.service_tier.as_deref()),accounting.and_then(|a| a.reported_cost_usd),accounting.and_then(|a| a.estimated_cost_usd),
-            accounting.and_then(|a| a.cost_source.as_deref()),pricing_snapshot]).map_err(|e| e.to_string())?;
+            accounting.and_then(|a| a.cost_source.as_deref()),pricing_snapshot,accounting.and_then(|a|a.pricing_snapshot.as_ref()).is_some_and(|s|s["incomplete"]==true)]).map_err(|e| e.to_string())?;
     if updated != 1 {
         return Err("Assistant message no longer exists".into());
     }

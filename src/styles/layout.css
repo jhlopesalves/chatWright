@@ -1016,3 +1016,7 @@
   color: var(--color-text-primary);
   font-size: var(--text-meta);
 }
+
+.request-details .raw-preview {
+  max-height: 16rem;
+}

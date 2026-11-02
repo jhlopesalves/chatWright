@@ -104,6 +104,93 @@ costs, local estimates and unknown amounts; it is not a billing statement.
 For smoke tests, use an isolated `XDG_DATA_HOME` and credential-free fixtures so
 verification cannot modify the normal application database.
 
+## Rich inputs and local tool foundation
+
+The explicit extension allow-list is shared by Rust and TypeScript in
+`src/lib/attachment-types.json`. TXT and Markdown retain their text pathway;
+CSV/TSV, JSON/JSONL/NDJSON, YAML, TOML, XML, HTML/CSS, JavaScript/TypeScript,
+Python/R/SQL/Rust, shell, C/C++, Java/Kotlin and Go files now use it too.
+Extensions are case-insensitive. Rust validates UTF-8, rejects NUL bytes and
+limits text files to **2 MiB**. Text-like files do not require provider-native
+file support. File contents are input data and are never executed.
+
+DOCX, XLSX, XLS and PPTX keep their original UUID-named, SHA-256-checked binary.
+Ingestion additionally produces complete canonical text, persisted once in
+`attachment_extractions`. DOCX retains paragraph/heading order and table cells;
+workbooks retain visible worksheet order, names and cell coordinates from A1;
+PPTX follows presentation relationships for slide order and shape paragraphs.
+Workbook cells escape backslashes, tabs, carriage returns and newlines. Cached
+formula values are preferred; a formula without a cached value is represented
+as `=formula`. No calculation engine, rendering, OCR or external fetch is used.
+Speaker notes are omitted. Legacy DOC/PPT and macro-enabled OOXML extensions are
+not accepted.
+
+The original-file ceiling remains **10 MiB**, with **8 files per message** and
+**20 MiB combined/replayed original bytes**. Extraction is complete-or-fail at
+**2 MiB of UTF-8 per attachment**. ZIP processing checks actual expansion, CRC,
+paths, duplicates, encryption and XML, with at most 2,048 entries, 16 MiB per
+entry and 64 MiB aggregate expansion. Workbook bounds are 128 sheets,
+100,000 rows, 1,024 columns and 1,000,000 rectangular cells across sheets;
+presentations allow at most 512 slides. XLS container/BIFF records and XLSX
+shared-string counts/dimensions are checked before eager allocation. Focused
+Rust dependencies are `zip` (containers), `quick-xml` (XML), `calamine`
+(workbook values/formulas) and `cfb` (legacy XLS preflight).
+
+Provider preparation reads extraction lengths before loading text, then applies
+the existing conservative context guard. Valid stored files may still exceed a
+model's allowance; no inference input is silently shortened. Extractions load
+in two relation queries independent of attachment count. Office previews use the
+persisted text and explicitly label any preview limited to 65,536 characters.
+The original binary and the complete extraction remain available locally.
+
+Migration **009** extends attachment kinds, rebuilds the existing search triggers
+and creates extraction persistence without changing attachment IDs/references.
+Migration **010** adds cascading `message_tool_runs` and an accounting-uncertainty
+flag. Message hydration now uses **seven SELECTs** per non-empty selection,
+including a single ordered tool-run relation query. Branches copy tool runs with
+new row IDs and retain non-billable history semantics.
+
+`AppState` owns an injected `ToolRegistry`; the production registry is empty.
+There is no Tools control or production executor. Registered functions have
+bounded names, descriptions and self-contained object schemas. The deliberately
+small strict-schema vocabulary supports typed/nullable properties, nested
+objects/arrays and enums; registration rejects unsupported vocabulary and
+references. Executors return cancellable futures with structured JSON output
+and receive conversation/message identity and explicit attachment permissions.
+The deterministic `test_echo` executor exists only under `cfg(test)`.
+
+The provider-neutral loop allows six tool rounds, eight calls in total and four
+calls per round, executed sequentially. A third identical canonical call ends
+the loop. Arguments are limited to 64 KiB and outputs to 256 KiB; invalid calls
+produce structured errors without dispatch. Tool-request text stays buffered;
+only the final answer enters the visible assistant message. Stop interrupts
+streaming/execution and prevents further requests. Tool provenance survives a
+later provider failure and appears only inside Request details.
+
+The OpenAI adapter uses Responses function calls and explicit function outputs
+with `store: false`, retaining reasoning items only for the internal sequence.
+The OpenRouter adapter reconstructs indexed `delta.tool_calls` and continues
+with assistant/tool messages. Function support is conservatively gated by
+explicit documented OpenAI annotations or OpenRouter `supported_parameters`.
+Hosted Web keeps its provider execution path; mixed requests preserve both tool
+sets. Protocol references: [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling)
+and [OpenRouter tool calling](https://openrouter.ai/docs/guides/features/tool-calling).
+
+Usage sums all provider turns, with each request estimated separately at its own
+pricing/context tier. Known cost and token subtotals retain explicit uncertainty
+when any request omits accounting. The existing request ID denotes the final
+provider request; each tool run retains its originating request ID. Only stable
+final assistant state enters later history; retries do not replay internal tools.
+Python/Pyodide, subprocesses, generated files and executable local tools remain
+outside this batch.
+
+Offline tests include synthetic Office containers/BIFF records, local HTTP/SSE
+fixtures, tool limits/cancellation/accounting, persistence/branching and UI
+fixtures. With Vite running, `uv run --with playwright python
+tests/feature-batch-b-qa.py` checks selection, extracted previews and tool details
+in Chromium at desktop/mobile widths. These fixtures make no paid requests;
+they do not establish live vendor-model interoperability or Android behaviour.
+
 ## Chat interactions
 
 Paste screenshots or copied images into the focused composer with Ctrl/Cmd+V.

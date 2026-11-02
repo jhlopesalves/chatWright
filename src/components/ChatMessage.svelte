@@ -276,10 +276,17 @@
                     : ''}.
                 </p>{/if}
               {#if message.web.cost.reportedCostUsd != null}<p class="hint">
-                  Web cost: {formatUsd(message.web.cost.reportedCostUsd)} reported.
+                  Web cost: {formatUsd(message.web.cost.reportedCostUsd)} reported{message.web.cost
+                    .unknown
+                    ? ' (known subtotal)'
+                    : ''}.
                 </p>
-              {:else if message.web.cost.estimatedCostUsd != null}<p class="hint">
-                  Web cost: ~{formatUsd(message.web.cost.estimatedCostUsd)} estimated.
+              {/if}
+              {#if message.web.cost.estimatedCostUsd != null}<p class="hint">
+                  Web cost: ~{formatUsd(message.web.cost.estimatedCostUsd)} estimated{message.web
+                    .cost.unknown
+                    ? ' (known subtotal)'
+                    : ''}.
                 </p>{/if}
               {#if message.web.cost.unknown && !message.web.cost.includedInReportedTotal}<p
                   class="hint"
@@ -288,6 +295,30 @@
                 </p>{/if}
             {/if}
           {/if}
+          {#if message.toolRuns?.length}
+            <section aria-label="Tools">
+              <p><strong>Tools</strong></p>
+              {#each message.toolRuns as run (run.id)}
+                <details>
+                  <summary>{run.toolName} · {run.status}</summary>
+                  <p>Arguments</p>
+                  <pre class="raw-preview">{JSON.stringify(run.arguments, null, 2)}</pre>
+                  <p>Result</p>
+                  <pre class="raw-preview">{JSON.stringify(run.result, null, 2)}</pre>
+                  {#if run.error}<p class="error">{run.error}</p>{/if}
+                  {#if run.providerRequestId}<p>Request: {run.providerRequestId}</p>{/if}
+                </details>
+              {/each}
+            </section>
+          {/if}
+          {#if message.pricingSnapshot?.usageIncomplete}<p class="hint">
+              Token counts are a known subtotal; some provider usage was not supplied.
+            </p>{/if}
+          {#if message.pricingSnapshot && 'incomplete' in message.pricingSnapshot && message.pricingSnapshot.incomplete}<p
+              class="hint"
+            >
+              Request accounting is incomplete; shown amounts are a known subtotal.
+            </p>{/if}
         </div>{/if}
     </div>{/if}
   <span class="sr-only" role="status">{copyStatus}</span>

@@ -82,7 +82,7 @@ pub fn usage(
                 COALESCE(SUM(reasoning_tokens),0),
                 COALESCE(SUM(CASE WHEN m.cost_source IS NOT NULL THEN m.reported_cost_usd END),0),
                 COALESCE(SUM(CASE WHEN m.cost_source IS NOT NULL THEN m.estimated_cost_usd END),0),
-                SUM(CASE WHEN m.cost_source IS NULL OR ((w.enabled=1 OR w.used=1) AND w.unknown_cost=1 AND w.included_in_reported_total=0) THEN 1 ELSE 0 END),
+                SUM(CASE WHEN m.cost_source IS NULL OR m.accounting_incomplete=1 OR ((w.enabled=1 OR w.used=1) AND w.unknown_cost=1 AND w.included_in_reported_total=0) THEN 1 ELSE 0 END),
                 COALESCE(SUM(cached_input_tokens),0), COALESCE(SUM(cache_write_input_tokens),0),
                 COALESCE(SUM(w.search_calls),0),
                 COALESCE(SUM(w.used),0), COALESCE(SUM(w.enabled),0),

@@ -230,7 +230,7 @@ test('attachment button initiates the file picker; TXT, PDF and image previews a
   expect(api.ingestAttachment).not.toHaveBeenCalled();
 });
 
-test.each(['office.docx', 'archive.zip', 'audio.mp3'])(
+test.each(['office.docm', 'archive.zip', 'audio.mp3'])(
   'unsupported %s causes a clear selection error',
   async (name) => {
     const onError = vi.fn(),
@@ -259,7 +259,7 @@ test('count, individual, combined and text-size limits are central and reject th
   ).toThrow('10 MiB');
   expect(() =>
     selectAttachments([], [sized('large.txt', attachmentLimits.maxTextBytes + 1)]),
-  ).toThrow('256 KiB');
+  ).toThrow('2 MiB');
   expect(() =>
     selectAttachments(
       [],

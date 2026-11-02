@@ -139,6 +139,37 @@ pub fn open(path: &Path) -> AppResult<Db> {
         }
         migration.map_err(|e| e.to_string())?;
     }
+    if version < 9 {
+        connection
+            .execute_batch("PRAGMA foreign_keys = OFF;")
+            .map_err(|e| e.to_string())?;
+        let migration = connection.execute_batch(include_str!(
+            "../../migrations/009_attachment_extractions.sql"
+        ));
+        if migration.is_err() {
+            let _ = connection.execute_batch("ROLLBACK;");
+        }
+        connection
+            .execute_batch("PRAGMA foreign_keys = ON;")
+            .map_err(|e| e.to_string())?;
+        migration.map_err(|e| e.to_string())?;
+        let violations: i64 = connection
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .map_err(|e| e.to_string())?;
+        if violations != 0 {
+            return Err("Attachment migration left invalid foreign keys".into());
+        }
+    }
+    if version < 10 {
+        let migration =
+            connection.execute_batch(include_str!("../../migrations/010_tool_runs.sql"));
+        if migration.is_err() {
+            let _ = connection.execute_batch("ROLLBACK;");
+        }
+        migration.map_err(|e| e.to_string())?;
+    }
     Ok(Mutex::new(connection))
 }
 

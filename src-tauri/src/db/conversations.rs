@@ -353,6 +353,8 @@ fn branch_prefix(
         let copied_id = new_id();
         tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,provider_state,error,history_copy) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)", params![copied_id,id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id,message.provider_state,message.error]).map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO message_attachments(message_id,attachment_id,position) SELECT ?1,attachment_id,position FROM message_attachments WHERE message_id=?2", params![copied_id,message.id]).map_err(|e| e.to_string())?;
+        super::tool_runs::copy(&tx, &message.id, &copied_id, &message.tool_runs)
+            .map_err(|e| e.to_string())?;
         if let Some(mut web) = message.web.clone() {
             // The visible provenance is copied; the request was already charged
             // to its original message. Copied history never creates consumption.

@@ -2,7 +2,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
 use tokio::sync::watch;
 
-use super::shared::{event_end, nonnegative_token, Completion};
+use super::shared::{event_end, nonnegative_token, Completion, ProviderTurn};
 use super::{instructions, visible_history};
 use crate::db::{self, AppResult, Assistant, Conversation, Message, Model};
 use crate::web::{self, WebActivity, WebSettings};
@@ -112,6 +112,7 @@ fn apply_usage(result: &mut Completion, usage: &Value) {
 /// Tool support comes exclusively from provider metadata, never model names.
 pub fn annotate_model(model: &mut Model) {
     let tools = model.supported_parameters.iter().any(|p| p == "tools");
+    model.metadata["tools"] = json!({"supportsFunctions":if tools {Some(true)}else{None},"capabilitySource":{"kind":"openrouter-api","confidence":"provider-reported","sourceUrl":"https://openrouter.ai/api/v1/models","fetchedAt":model.fetched_at}});
     model.metadata["web"] = json!({"supportsTools":tools,"supportsWebSearch":tools,
         "capabilitySource":{"kind":"openrouter-api","sourceUrl":"https://openrouter.ai/api/v1/models","fetchedAt":model.fetched_at}});
 }
@@ -468,6 +469,28 @@ fn finish_web_activity(result: &mut Completion) {
     }
 }
 
+pub fn add_local_tools(body: &mut Value, definitions: &[crate::tools::ToolDefinition]) {
+    if definitions.is_empty() {
+        return;
+    }
+    let mut tools = body["tools"].as_array().cloned().unwrap_or_default();
+    tools.extend(definitions.iter().map(|d|json!({"type":"function","function":{"name":d.name,"description":d.description,"parameters":d.input_schema}})));
+    body["tools"] = json!(tools);
+    body["provider"]["require_parameters"] = json!(true);
+}
+pub fn continue_with_tools(
+    body: &mut Value,
+    turn: &ProviderTurn,
+    results: &[crate::tools::ToolResult],
+) -> AppResult<()> {
+    let messages = body["messages"]
+        .as_array_mut()
+        .ok_or("Invalid OpenRouter continuation messages")?;
+    messages.push(turn.continuation.clone());
+    messages.extend(results.iter().map(|result|json!({"role":"tool","tool_call_id":result.call_id,"content":serde_json::to_string(result).expect("serialisable tool result")})));
+    Ok(())
+}
+
 pub async fn stream_completion(
     client: &reqwest::Client,
     key: &str,
@@ -475,12 +498,12 @@ pub async fn stream_completion(
     cancel: watch::Receiver<bool>,
     on_delta: impl FnMut(String),
     on_web_status: impl FnMut(String),
-) -> AppResult<Completion> {
+) -> AppResult<ProviderTurn> {
     stream_completion_at(client, key, body, cancel, on_delta, on_web_status, BASE).await
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn stream_completion_at(
+pub(super) async fn stream_completion_at(
     client: &reqwest::Client,
     key: &str,
     body: Value,
@@ -488,7 +511,10 @@ async fn stream_completion_at(
     mut on_delta: impl FnMut(String),
     _on_web_status: impl FnMut(String),
     base: &str,
-) -> AppResult<Completion> {
+) -> AppResult<ProviderTurn> {
+    if *cancel.borrow() {
+        return Err("Generation stopped".into());
+    }
     let request = client
         .post(format!("{base}/chat/completions"))
         .bearer_auth(key)
@@ -511,6 +537,14 @@ async fn stream_completion_at(
         result.web.search_calls = None;
         result.web.fetch_calls = None;
     }
+    let mut pending: std::collections::BTreeMap<usize, crate::tools::PendingCall> =
+        Default::default();
+    let local_tools_enabled = body["tools"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item["type"] == "function"));
+    let mut reasoning_details = Vec::new();
+    let mut reasoning_bytes = 0usize;
+    let mut requests_local_tools = false;
     let mut annotations = Vec::new();
     let mut finished = false;
     let mut failure = None;
@@ -547,6 +581,19 @@ async fn stream_completion_at(
                         if let Some(id) = chunk["id"].as_str() { result.request_id = Some(id.into()); }
                         if let Some(model) = chunk["model"].as_str() { result.model = Some(model.into()); }
                         if let Some(tier) = chunk["service_tier"].as_str() { result.service_tier = Some(tier.into()); }
+                        if let Some(calls)=chunk.pointer("/choices/0/delta/tool_calls").and_then(Value::as_array).filter(|_|local_tools_enabled) {
+                            requests_local_tools |= !calls.is_empty();
+                            for fragment in calls {
+                                let Some(index)=fragment["index"].as_u64().filter(|i|*i<crate::tools::MAX_TOOL_CALLS_PER_TURN as u64) else {failure=Some("Invalid or excessive tool call index".into());break 'stream;};
+                                let call=pending.entry(index as usize).or_default();
+                                if let Err(error)=call.append(fragment["id"].as_str(),fragment["function"]["name"].as_str(),fragment["function"]["arguments"].as_str()) {failure=Some(error);break 'stream;}
+                            }
+                        }
+                        if let Some(details)=chunk.pointer("/choices/0/delta/reasoning_details").and_then(Value::as_array).filter(|_|local_tools_enabled) {
+                            reasoning_bytes=reasoning_bytes.saturating_add(serde_json::to_vec(details).map_or(256*1024+1,|value|value.len()));
+                            if reasoning_bytes>256*1024 {failure=Some("Oversized reasoning continuation".into());break 'stream;}
+                            reasoning_details.extend(details.iter().cloned());
+                        }
                         if let Some(delta) = chunk.pointer("/choices/0/delta/content").and_then(Value::as_str) {
                             result.content.push_str(delta); on_delta(delta.to_string());
                         }
@@ -576,7 +623,32 @@ async fn stream_completion_at(
             result.web.cost.unknown = true;
         }
     }
-    Ok(result)
+    requests_local_tools |= !pending.is_empty();
+    let mut calls = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    for call in pending.into_values() {
+        match call.finish() {
+            Ok(call) if ids.insert(call.id.clone()) => calls.push(call),
+            Ok(_) => {
+                result.error = Some("Duplicate provider tool call identity".into());
+                break;
+            }
+            Err(error) => {
+                result.error = Some(error);
+                break;
+            }
+        }
+    }
+    let mut continuation = json!({"role":"assistant","content":result.content,"tool_calls":calls.iter().map(|c|json!({"id":c.id,"type":"function","function":{"name":c.name,"arguments":crate::tools::canonical_json(&c.arguments)}})).collect::<Vec<_>>()});
+    if !reasoning_details.is_empty() {
+        continuation["reasoning_details"] = json!(reasoning_details);
+    }
+    Ok(ProviderTurn {
+        completion: result,
+        tool_calls: calls,
+        requests_local_tools,
+        continuation,
+    })
 }
 
 #[cfg(test)]

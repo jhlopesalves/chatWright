@@ -1,7 +1,7 @@
 //! Chat preflight, provider streaming and authoritative completion persistence.
 
 use crate::{
-    attachments, cost,
+    attachments,
     db::{self, AppResult, Assistant, Conversation, ConversationPatch, Message, Model},
     providers::{self, openai, openrouter, shared::StreamEvent},
     state::AppState,
@@ -61,6 +61,7 @@ fn prepare_request(
     assistant: Option<&Assistant>,
     personal: &str,
 ) -> AppResult<serde_json::Value> {
+    state.tools.preflight(model)?;
     let web = db::web_settings(&state.db)?;
     web::validate_mode(&conversation.web_mode, model)?;
     // Let the existing builders filter unsupported settings before reserving
@@ -88,6 +89,7 @@ fn prepare_request(
             None
         };
     attachments::prepare_history(
+        &state.db,
         &state.attachments,
         &conversation.provider_id,
         web_context_model.as_ref().or(model),
@@ -102,13 +104,34 @@ fn prepare_request(
             error
         }
     })?;
-    match conversation.provider_id.as_str() {
+    let mut body = match conversation.provider_id.as_str() {
         "openai" => openai::build_web_request(conversation, assistant, personal, history, &web),
         "openrouter" => {
             openrouter::build_web_request(conversation, assistant, personal, history, model, &web)
         }
         _ => Err("Unknown provider".into()),
+    }?;
+    let definitions = state.tools.definitions();
+    match conversation.provider_id.as_str() {
+        "openai" => openai::add_local_tools(&mut body, &definitions),
+        "openrouter" => openrouter::add_local_tools(&mut body, &definitions),
+        _ => unreachable!(),
     }
+    use crate::orchestration::ProviderSession;
+    providers::HttpSession {
+        client: state.client.clone(),
+        key: String::new(),
+        provider_id: conversation.provider_id.clone(),
+        body: body.clone(),
+        context_limit: web_context_model
+            .as_ref()
+            .or(model)
+            .and_then(|m| m.context_length),
+        #[cfg(test)]
+        base: None,
+    }
+    .preflight()?;
+    Ok(body)
 }
 
 #[tauri::command]
@@ -277,7 +300,7 @@ pub(crate) fn send_chat(
         && history
             .iter()
             .flat_map(|message| &message.attachments)
-            .any(|attachment| attachment.kind != "text");
+            .any(|attachment| matches!(attachment.kind.as_str(), "image" | "pdf"));
     let user = if retry {
         None
     } else {
@@ -327,6 +350,11 @@ pub(crate) fn send_chat(
     drop(generations);
     let database = state.db.clone();
     let client = state.client.clone();
+    let tools = state.tools.clone();
+    let permitted_attachment_ids = history
+        .iter()
+        .flat_map(|m| m.attachments.iter().map(|a| a.id.clone()))
+        .collect();
     let generations = state.generations.clone();
     let message_id = placeholder.id.clone();
     let event_conversation_id = conversation_id.clone();
@@ -360,140 +388,89 @@ pub(crate) fn send_chat(
                 },
             );
         };
-        let request_web = web::from_request(&provider_id, &body);
-        let result = if provider_id == "openai" {
-            openai::stream_completion(
-                &client,
-                &key,
-                body,
-                rx,
-                |delta| emit_delta(delta, &mut partial),
-                emit_web_status,
-            )
-            .await
-        } else {
-            openrouter::stream_completion(
-                &client,
-                &key,
-                body,
-                rx,
-                |delta| emit_delta(delta, &mut partial),
-                emit_web_status,
-            )
-            .await
-            .map(|done| (done, None))
+        let mut session = providers::HttpSession {
+            client,
+            key,
+            provider_id: provider_id.clone(),
+            context_limit: model.as_ref().and_then(|m| m.context_length).map(|limit| {
+                if provider_id == "openai" && conversation.web_mode == "auto" {
+                    limit.min(128_000)
+                } else {
+                    limit
+                }
+            }),
+            body,
+            #[cfg(test)]
+            base: None,
         };
-        let mut error = result.as_ref().err().cloned().or_else(|| {
-            result
-                .as_ref()
-                .ok()
-                .and_then(|(done, _)| done.error.clone())
-        });
-        match result {
-            Ok((mut done, provider_state)) => {
-                if done.error.is_none() && done.content.trim().is_empty() {
-                    done.error = Some("The provider returned no assistant answer. Any recorded usage and web activity remain available in Usage.".into());
-                    error = done.error.clone();
-                }
-                let mut completed_model = model.clone();
-                if let Some(actual_id) = done.model.as_deref() {
-                    if provider_id == "openai" {
-                        if let Some(known) = &mut completed_model {
-                            known.id = actual_id.into();
-                            openai::annotate_model(known);
-                        }
-                    } else if completed_model
-                        .as_ref()
-                        .is_some_and(|known| known.id != actual_id)
-                    {
-                        completed_model = None;
-                    }
-                }
-                // Rich OpenRouter routes can have non-token pricing dimensions.
-                // Reported cost remains authoritative; absent that, do not guess
-                // a binary-input surcharge from a text-only catalogue snapshot.
-                let accounting_model = if rich_router_input {
+        let mut delta = |text| emit_delta(text, &mut partial);
+        let mut web_status = emit_web_status;
+        let done = crate::orchestration::run(
+            &mut session,
+            &tools,
+            &database,
+            crate::tools::ToolContext {
+                conversation_id: event_conversation_id.clone(),
+                message_id: message_id.clone(),
+                permitted_attachment_ids,
+                cancel: rx,
+            },
+            &provider_id,
+            if rich_router_input {
+                None
+            } else {
+                model.as_ref()
+            },
+            &mut delta,
+            &mut web_status,
+        )
+        .await;
+        let crate::orchestration::LogicalCompletion {
+            completion: done,
+            provider_state,
+            accounting,
+        } = done;
+        let mut done = done;
+        let mut error = done.error.clone();
+        if done.error.is_none() && done.content.trim().is_empty() {
+            done.error = Some("The provider returned no assistant answer. Any recorded usage and web activity remain available in Usage.".into());
+            error = done.error.clone();
+        }
+        if let Err(persist_error) = db::finish_message(
+            &database,
+            &message_id,
+            db::MessageOutcome {
+                content: &done.content,
+                status: if done.error.is_none() {
+                    "complete"
+                } else if done.content.is_empty() {
+                    "failed"
+                } else {
+                    "partial"
+                },
+                model: if provider_id == "openai" {
                     None
                 } else {
-                    completed_model.as_ref()
-                };
-                done.web.cost = cost::web_account(&provider_id, accounting_model, &done);
-                let accounting = cost::account(&provider_id, accounting_model, &done);
-                if let Err(persist_error) = db::finish_message(
-                    &database,
-                    &message_id,
-                    db::MessageOutcome {
-                        content: &done.content,
-                        status: if done.error.is_none() {
-                            "complete"
-                        } else if done.content.is_empty() {
-                            "failed"
-                        } else {
-                            "partial"
-                        },
-                        model: if provider_id == "openai" {
-                            None
-                        } else {
-                            done.model.as_deref()
-                        },
-                        prompt_tokens: done.prompt_tokens,
-                        completion_tokens: done.completion_tokens,
-                        reasoning_tokens: done.reasoning_tokens,
-                        cost_usd: match (
-                            accounting.reported_cost_usd,
-                            accounting.estimated_cost_usd,
-                        ) {
-                            (Some(reported), Some(estimated)) => Some(reported + estimated),
-                            (reported, estimated) => reported.or(estimated),
-                        },
-                        request_id: done.request_id.as_deref(),
-                        error: done.error.as_deref(),
-                        provider_state: provider_state.as_deref(),
-                        accounting: Some(&accounting),
-                        web: (done.web.enabled || done.web.used).then_some(&done.web),
-                    },
-                ) {
-                    eprintln!("Could not persist response: {persist_error}");
-                    error = Some(format!(
-                        "Could not save the response locally: {persist_error}"
-                    ));
-                }
-            }
-            Err(ref message) => {
-                let mut unknown_web = request_web;
-                if unknown_web.enabled {
-                    unknown_web.search_calls = None;
-                    unknown_web.fetch_calls = None;
-                    unknown_web.cost.unknown = true;
-                }
-                if let Err(persist_error) = db::finish_message(
-                    &database,
-                    &message_id,
-                    db::MessageOutcome {
-                        content: &partial,
-                        status: if partial.is_empty() {
-                            "failed"
-                        } else {
-                            "partial"
-                        },
-                        model: None,
-                        prompt_tokens: None,
-                        completion_tokens: None,
-                        reasoning_tokens: None,
-                        cost_usd: None,
-                        request_id: None,
-                        error: Some(message),
-                        provider_state: None,
-                        accounting: None,
-                        web: unknown_web.enabled.then_some(&unknown_web),
-                    },
-                ) {
-                    eprintln!("Could not persist interrupted response: {persist_error}");
-                    error = Some(format!(
-                        "{message}. Could not save the response locally: {persist_error}"
-                    ));
-                }
-            }
+                    done.model.as_deref()
+                },
+                prompt_tokens: done.prompt_tokens,
+                completion_tokens: done.completion_tokens,
+                reasoning_tokens: done.reasoning_tokens,
+                cost_usd: match (accounting.reported_cost_usd, accounting.estimated_cost_usd) {
+                    (Some(reported), Some(estimated)) => Some(reported + estimated),
+                    (reported, estimated) => reported.or(estimated),
+                },
+                request_id: done.request_id.as_deref(),
+                error: done.error.as_deref(),
+                provider_state: provider_state.as_deref(),
+                accounting: Some(&accounting),
+                web: (done.web.enabled || done.web.used).then_some(&done.web),
+            },
+        ) {
+            eprintln!("Could not persist response: {persist_error}");
+            error = Some(format!(
+                "Could not save the response locally: {persist_error}"
+            ));
         }
         let _ = app.emit(
             "chat-stream",
@@ -544,6 +521,9 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         {
             let state = AppState {
+                tools: std::sync::Arc::new(
+                    crate::tools::ToolRegistry::new(vec![]).expect("valid empty tool registry"),
+                ),
                 db: Arc::new(db::open(&root.join("test.sqlite3")).unwrap()),
                 attachments: attachments::Store::new(root.join("attachments")).unwrap(),
                 client: reqwest::Client::new(),
@@ -697,6 +677,9 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         {
             let state = AppState {
+                tools: std::sync::Arc::new(
+                    crate::tools::ToolRegistry::new(vec![]).expect("valid empty tool registry"),
+                ),
                 db: Arc::new(db::open(&root.join("test.sqlite3")).unwrap()),
                 attachments: attachments::Store::new(root.join("attachments")).unwrap(),
                 client: reqwest::Client::new(),
@@ -817,6 +800,55 @@ mod tests {
                 150_000
             );
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn function_preflight_requires_verified_support_and_composes_hosted_tools() {
+        let root =
+            std::env::temp_dir().join(format!("personal-chat-tool-preflight-{}", db::new_id()));
+        let state = AppState {
+            tools: Arc::new(crate::tools::testing::registry()),
+            db: Arc::new(db::open(&root.join("test.sqlite3")).unwrap()),
+            attachments: attachments::Store::new(root.join("attachments")).unwrap(),
+            client: reqwest::Client::new(),
+            generations: Arc::new(Mutex::new(Generations::default())),
+        };
+        let mut chat =
+            db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
+        let mut model = request_model(&state, &chat).unwrap().unwrap();
+        let mut history = vec![db::draft_message(&chat.id, "Hello", vec![])];
+        for support in [serde_json::Value::Null, serde_json::json!(false)] {
+            model.metadata["tools"]["supportsFunctions"] = support;
+            assert!(
+                prepare_request(&state, &chat, &mut history, Some(&model), None, "")
+                    .unwrap_err()
+                    .contains("unsupported or unverified")
+            );
+        }
+        model = request_model(&state, &chat).unwrap().unwrap();
+        chat.web_mode = "auto".into();
+        let request = prepare_request(&state, &chat, &mut history, Some(&model), None, "").unwrap();
+        assert_eq!(request["tools"][0]["type"], "web_search");
+        assert_eq!(request["tools"][1]["type"], "function");
+        assert_eq!(request["tools"][1]["strict"], true);
+        assert_eq!(request["store"], false);
+        chat.provider_id = "openrouter".into();
+        chat.model_id = "fixture".into();
+        model.provider_id = "openrouter".into();
+        model.id = "fixture".into();
+        model.supported_parameters = vec!["tools".into()];
+        openrouter::annotate_model(&mut model);
+        let request = prepare_request(&state, &chat, &mut history, Some(&model), None, "").unwrap();
+        assert_eq!(request["tools"][0]["type"], "openrouter:web_search");
+        assert_eq!(request["tools"][1]["type"], "openrouter:web_fetch");
+        assert_eq!(request["tools"][2]["type"], "function");
+        model.context_length = Some(1025);
+        assert!(
+            prepare_request(&state, &chat, &mut history, Some(&model), None, "")
+                .unwrap_err()
+                .contains("no content was truncated")
+        );
+        drop(state);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

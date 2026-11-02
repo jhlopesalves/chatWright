@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import {
     attachmentAccept,
+    attachmentLabel,
     fileSize,
     selectAttachments,
     type DraftAttachment,
@@ -49,9 +50,7 @@
           />{/if}
         <div class="attachment-label">
           <strong>{attachment.file.name}</strong><small
-            >{attachment.kind === 'pdf' ? 'PDF' : attachment.kind === 'image' ? 'Image' : 'Text'} · {fileSize(
-              attachment.file.size,
-            )}</small
+            >{attachmentLabel(attachment.kind)} · {fileSize(attachment.file.size)}</small
           >
         </div>
         <button

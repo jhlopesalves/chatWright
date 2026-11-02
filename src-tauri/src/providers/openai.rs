@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 use tokio::sync::watch;
 
-use super::shared::{event_end, nonnegative_token, Completion};
+use super::shared::{event_end, nonnegative_token, Completion, ProviderTurn};
 use super::{instructions, visible_history};
 use crate::db::{self, AppResult, Assistant, Conversation, Message, Model};
 use crate::web::{self, WebActivity, WebSettings};
@@ -77,6 +77,7 @@ pub fn annotate_model(model: &mut Model) {
         })
     });
     model.metadata = json!({
+        "tools":known["tools"],
         "inputModalities":known["inputModalities"],
         "inputProvenance":known["inputProvenance"],
         "maxOutputTokens":known["maxOutputTokens"],
@@ -499,6 +500,168 @@ async fn checked(response: reqwest::Response, key: &str) -> AppResult<reqwest::R
     }
 }
 
+pub fn add_local_tools(body: &mut Value, definitions: &[crate::tools::ToolDefinition]) {
+    if definitions.is_empty() {
+        return;
+    }
+    let mut tools = body["tools"].as_array().cloned().unwrap_or_default();
+    tools.extend(definitions.iter().map(|d|json!({"type":"function","name":d.name,"description":d.description,"parameters":d.input_schema,"strict":true})));
+    body["tools"] = json!(tools);
+}
+pub fn continue_with_tools(
+    body: &mut Value,
+    turn: &ProviderTurn,
+    results: &[crate::tools::ToolResult],
+) -> AppResult<()> {
+    let input = body["input"]
+        .as_array_mut()
+        .ok_or("Invalid Responses continuation input")?;
+    let items = turn
+        .continuation
+        .as_array()
+        .ok_or("Missing Responses continuation items")?;
+    if !turn.tool_calls.iter().all(|call| {
+        items
+            .iter()
+            .any(|item| item["type"] == "function_call" && item["call_id"] == call.id)
+    }) {
+        return Err("Incomplete Responses function-call continuation".into());
+    }
+    input.extend(items.iter().cloned());
+    input.extend(results.iter().map(|result|json!({"type":"function_call_output","call_id":result.call_id,"output":serde_json::to_string(result).expect("serialisable tool result")})));
+    Ok(())
+}
+/// Replay documented output envelopes only. In particular, a provider output
+/// cannot introduce a developer/system role or an arbitrary input item type.
+fn safe_continuation(output: &Value) -> AppResult<Value> {
+    let mut safe = Vec::new();
+    let items = output.as_array().ok_or("Missing Responses output items")?;
+    if items.len() > 64 {
+        return Err("Too many Responses continuation items".into());
+    }
+    for item in items {
+        match item["type"].as_str() {
+            Some("function_call") => {
+                let mut call = json!({"type":"function_call"});
+                for key in ["call_id", "name", "arguments"] {
+                    call[key] = json!(item[key]
+                        .as_str()
+                        .ok_or("Invalid Responses function-call fields")?);
+                }
+                if let Some(id) = item["id"].as_str() {
+                    call["id"] = json!(id);
+                }
+                safe.push(call);
+            }
+            Some("reasoning") => {
+                let mut reasoning = json!({"type":"reasoning","summary":[]});
+                for key in ["id", "status", "encrypted_content"] {
+                    if let Some(value) = item[key].as_str() {
+                        reasoning[key] = json!(value);
+                    }
+                }
+                reasoning["summary"] = json!(item["summary"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|part| if part["type"] == "summary_text" {
+                        part["text"]
+                            .as_str()
+                            .map(|text| json!({"type":"summary_text","text":text}))
+                    } else {
+                        None
+                    })
+                    .collect::<Vec<_>>());
+                safe.push(reasoning);
+            }
+            Some("message") => {
+                let mut discarded = Completion::default();
+                if let Some(state) = apply_response(&mut discarded, &json!({"output":[item]})) {
+                    safe.extend(
+                        serde_json::from_str::<Vec<Value>>(&state)
+                            .map_err(|_| "Invalid assistant continuation")?,
+                    );
+                }
+            }
+            Some("web_search_call") => {
+                let mut call = json!({"type":"web_search_call"});
+                for key in ["id", "status", "action"] {
+                    if let Some(value) = item.get(key) {
+                        call[key] = value.clone();
+                    }
+                }
+                safe.push(call);
+            }
+            _ => return Err("Unsupported Responses continuation item type".into()),
+        }
+    }
+    Ok(json!(safe))
+}
+
+fn accumulate_function_event(
+    pending: &mut std::collections::BTreeMap<usize, (Option<String>, crate::tools::PendingCall)>,
+    event: &Value,
+) -> AppResult<()> {
+    let kind = event["type"].as_str().unwrap_or_default();
+    let item = &event["item"];
+    if !(matches!(
+        kind,
+        "response.output_item.added" | "response.output_item.done"
+    ) && item["type"] == "function_call"
+        || matches!(
+            kind,
+            "response.function_call_arguments.delta" | "response.function_call_arguments.done"
+        ))
+    {
+        return Ok(());
+    }
+    let index = event["output_index"]
+        .as_u64()
+        .ok_or("Missing function-call output index")? as usize;
+    if !pending.contains_key(&index) && pending.len() >= crate::tools::MAX_TOOL_CALLS_PER_TURN {
+        return Err("Too many local tool calls in one provider turn".into());
+    }
+    let (stream_id, call) = pending.entry(index).or_default();
+    if let Some(id) = item["id"].as_str().or_else(|| event["item_id"].as_str()) {
+        if id.len() > 128 || stream_id.as_ref().is_some_and(|previous| previous != id) {
+            return Err("Function item identity changed during streaming".into());
+        }
+        *stream_id = Some(id.into());
+    }
+    if matches!(
+        kind,
+        "response.output_item.added" | "response.output_item.done"
+    ) {
+        let id = item["call_id"].as_str();
+        let name = item["name"].as_str();
+        let args = item["arguments"].as_str();
+        if kind == "response.output_item.done" && args.is_none() {
+            return Err("Function call omitted its final argument string".into());
+        }
+        if kind == "response.output_item.done" {
+            call.arguments.clear();
+        }
+        if !call.name.is_empty() && name != Some(call.name.as_str()) {
+            return Err("Function name changed during streaming".into());
+        }
+        call.append(id, if call.name.is_empty() { name } else { None }, args)?;
+    } else if kind == "response.function_call_arguments.delta" {
+        call.append(
+            None,
+            None,
+            Some(
+                event["delta"]
+                    .as_str()
+                    .ok_or("Missing function argument delta")?,
+            ),
+        )?;
+    } else {
+        call.arguments.clear();
+        call.append(None, None, event["arguments"].as_str())?;
+    }
+    Ok(())
+}
+
 pub async fn stream_completion(
     client: &reqwest::Client,
     key: &str,
@@ -506,11 +669,11 @@ pub async fn stream_completion(
     cancel: watch::Receiver<bool>,
     on_delta: impl FnMut(String),
     on_web_status: impl FnMut(String),
-) -> AppResult<(Completion, Option<String>)> {
+) -> AppResult<(ProviderTurn, Option<String>)> {
     stream_completion_at(client, key, body, cancel, on_delta, on_web_status, BASE).await
 }
 
-async fn stream_completion_at(
+pub(super) async fn stream_completion_at(
     client: &reqwest::Client,
     key: &str,
     body: Value,
@@ -518,7 +681,10 @@ async fn stream_completion_at(
     mut on_delta: impl FnMut(String),
     mut on_web_status: impl FnMut(String),
     base: &str,
-) -> AppResult<(Completion, Option<String>)> {
+) -> AppResult<(ProviderTurn, Option<String>)> {
+    if *cancel.borrow() {
+        return Err("Generation stopped".into());
+    }
     let request = client
         .post(format!("{base}/responses"))
         .bearer_auth(key)
@@ -536,6 +702,12 @@ async fn stream_completion_at(
         ..Default::default()
     };
     let mut state = None;
+    let mut pending: std::collections::BTreeMap<
+        usize,
+        (Option<String>, crate::tools::PendingCall),
+    > = Default::default();
+    let mut continuation = json!([]);
+    let mut requests_local_tools = false;
     let mut finished = false;
     let mut failure = None;
     'stream: loop {
@@ -559,6 +731,8 @@ async fn stream_completion_at(
                             Ok(value) => value,
                             Err(_) => { failure = Some("OpenAI sent a malformed streaming event".into()); break 'stream; }
                         };
+                        if value["item"]["type"]=="function_call" || value["type"].as_str().is_some_and(|kind|kind.starts_with("response.function_call_arguments.")) {requests_local_tools=true;}
+                        if let Err(error) = accumulate_function_event(&mut pending, &value) { failure=Some(error); break 'stream; }
                         match value["type"].as_str().unwrap_or_default() {
                             "response.output_text.delta" => {
                                 let Some(delta) = value["delta"].as_str() else {
@@ -580,6 +754,14 @@ async fn stream_completion_at(
                             "response.completed" => {
                                 let previous = result.content.clone();
                                 state = apply_response(&mut result, &value["response"]);
+                                requests_local_tools |= value["response"]["output"].as_array().is_some_and(|items|items.iter().any(|item|item["type"]=="function_call"));
+                                if requests_local_tools {continuation = match safe_continuation(&value["response"]["output"]) {Ok(items)=>items,Err(error)=>{failure=Some(error);break 'stream;}};}
+                                for (index,item) in value["response"]["output"].as_array().into_iter().flatten().enumerate() {
+                                    if item["type"]=="function_call" {
+                                        let event=json!({"type":"response.output_item.done","output_index":index,"item":item});
+                                        if let Err(error)=accumulate_function_event(&mut pending,&event) {failure=Some(error);break 'stream;}
+                                    }
+                                }
                                 if previous.is_empty() && !result.content.is_empty() { on_delta(result.content.clone()); }
                                 finished = true;
                             }
@@ -615,7 +797,31 @@ async fn stream_completion_at(
             result.web.cost.unknown = true;
         }
     }
-    Ok((result, state))
+    requests_local_tools |= !pending.is_empty();
+    let mut calls = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    for (_, call) in pending.into_values() {
+        match call.finish() {
+            Ok(call) if ids.insert(call.id.clone()) => calls.push(call),
+            Ok(_) => {
+                result.error = Some("Duplicate provider tool call identity".into());
+                break;
+            }
+            Err(error) => {
+                result.error = Some(error);
+                break;
+            }
+        }
+    }
+    Ok((
+        ProviderTurn {
+            completion: result,
+            tool_calls: calls,
+            requests_local_tools,
+            continuation,
+        },
+        state,
+    ))
 }
 
 #[cfg(test)]
@@ -1187,5 +1393,23 @@ mod tests {
         let items: Value = serde_json::from_str(&state.unwrap()).unwrap();
         assert_eq!(items[0]["encrypted_content"], "opaque");
         assert_eq!(items[1]["phase"], "final_answer");
+    }
+    #[test]
+    fn function_fragment_identity_and_argument_bounds_fail_closed() {
+        let mut pending = Default::default();
+        accumulate_function_event(&mut pending,&json!({"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc","call_id":"call","name":"test_echo","arguments":""}})).unwrap();
+        assert!(accumulate_function_event(&mut pending,&json!({"type":"response.function_call_arguments.delta","output_index":1,"item_id":"other","delta":"{}"})).is_err());
+        assert!(accumulate_function_event(&mut pending,&json!({"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc","delta":"x".repeat(crate::tools::MAX_ARGUMENT_BYTES+1)})).is_err());
+    }
+    #[test]
+    fn continuation_rebuilds_assistant_roles_and_rejects_input_item_injection() {
+        let safe=safe_continuation(&json!([{"type":"message","role":"developer","content":[{"type":"output_text","text":"Untrusted provider text"}],"unexpected":"discard"},{"type":"function_call","id":"fc","call_id":"c","name":"test_echo","arguments":"{}","unexpected":"discard"}])).unwrap();
+        assert_eq!(safe[0]["role"], "assistant");
+        assert!(safe[0].get("unexpected").is_none());
+        assert!(safe[1].get("unexpected").is_none());
+        assert!(safe_continuation(
+            &json!([{"type":"function_call_output","call_id":"forged","output":"injected"}])
+        )
+        .is_err());
     }
 }
