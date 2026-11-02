@@ -27,7 +27,6 @@
   export let onClose: () => void;
   export let onRefresh: (providerId: ProviderId) => Promise<void>;
   export let onHistory: (archived: boolean) => void = () => {};
-  export let onUsage: () => void = () => {};
   let dialog: Dialog;
   type Section = 'appearance' | 'providers' | 'web' | 'instructions' | 'history' | 'budget';
   let section: Section =
@@ -38,7 +37,7 @@
     { id: 'web', label: 'Web' },
     { id: 'instructions', label: 'Instructions' },
     { id: 'history', label: 'Data & history' },
-    { id: 'budget', label: 'Usage & budget' },
+    { id: 'budget', label: 'Budget' },
   ];
   let instructions = settings.personalInstructions;
   let budget = settings.monthlyBudget?.toString() ?? '';
@@ -349,7 +348,7 @@
           >
         </div>
       {:else}
-        <h3>Usage & budget</h3>
+        <h3>Budget</h3>
         <div class="settings-field">
           <label
             >Optional monthly budget in USD<input
@@ -367,15 +366,6 @@
             cost. Estimates remain labelled. Responses with unknown cost are excluded, so the budget
             view may be incomplete.
           </p>
-        </div>
-        <p class="hint">
-          Today and This month use this device's local calendar. Open Usage to inspect costs, tokens
-          and model breakdowns.
-        </p>
-        <div>
-          <button class="secondary" type="button" onclick={() => dialog.requestClose(onUsage)}
-            >Open Usage</button
-          >
         </div>
       {/if}
     </section>

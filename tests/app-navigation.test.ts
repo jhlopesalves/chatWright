@@ -266,16 +266,15 @@ test('sidebar actions manage another chat without changing the selected conversa
   expect(screen.getByRole('button', { name: 'Other chat', exact: true })).toBeTruthy();
 });
 
-test('opening Usage from Settings keeps the background inert until the new dialog closes', async () => {
+test('opening Usage beside Settings keeps the background inert and restores its opener', async () => {
   const user = userEvent.setup();
   render(App);
   await screen.findByRole('main');
   // jsdom has no inert implementation; establish the browser's initial value.
   (document.querySelector('.app-shell') as HTMLElement).inert = false;
-  const opener = screen.getByRole('button', { name: 'Settings' });
+  const opener = screen.getByRole('button', { name: 'Usage', exact: true });
+  expect(opener.parentElement).toBe(screen.getByRole('button', { name: 'Settings' }).parentElement);
   await user.click(opener);
-  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
-  await user.click(screen.getByRole('button', { name: 'Open Usage' }));
   const usageDialog = await screen.findByRole('dialog', { name: 'Usage and cost' });
   await waitFor(() => expect(document.querySelector('.app-shell')).toHaveProperty('inert', true));
   expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();

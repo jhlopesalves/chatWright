@@ -152,7 +152,9 @@ def main() -> None:
                 assistant.get_by_role("button", name="Request details").click()
                 open_navigation(page, width)
                 expect(page.get_by_role("button", name="Archived conversations")).to_have_count(0)
-                expect(page.get_by_role("button", name="Usage", exact=True)).to_have_count(0)
+                expect(
+                    page.locator(".nav-bottom").get_by_role("button", name="Usage", exact=True)
+                ).to_be_visible()
                 recents = page.locator("#recent-nav")
                 selected = recents.locator('[aria-current="page"]')
                 selected_title = selected.inner_text()
@@ -214,9 +216,15 @@ def main() -> None:
                 expect(page.locator(".search-result")).to_have_count(2)
                 page.get_by_role("button", name="Back to navigation").click()
                 page.get_by_role("button", name="Back to navigation").click()
-                page.get_by_role("button", name="Settings", exact=True).click()
-                page.get_by_role("button", name="Usage & budget", exact=True).click()
-                page.get_by_role("button", name="Open Usage", exact=True).click()
+                footer = page.locator(".nav-bottom")
+                settings_bounds = footer.get_by_role(
+                    "button", name="Settings", exact=True
+                ).bounding_box()
+                usage_button = footer.get_by_role("button", name="Usage", exact=True)
+                usage_bounds = usage_button.bounding_box()
+                assert abs(settings_bounds["y"] - usage_bounds["y"]) < 1
+                assert usage_bounds["x"] >= settings_bounds["x"] + settings_bounds["width"]
+                usage_button.click()
                 expect(
                     page.get_by_role("dialog", name="Usage and cost", exact=True)
                 ).to_be_visible()

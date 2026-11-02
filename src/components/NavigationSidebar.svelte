@@ -29,6 +29,7 @@
   export let onSelectConversation: (id: string, messageId?: string | null) => void;
   export let onConversationAction: (action: ConversationAction, conversation: Conversation) => void;
   export let onSettings: () => void;
+  export let onUsage: () => void;
 
   type Section = 'assistants' | 'folders' | 'recents';
   type View = 'home' | 'all' | 'search';
@@ -589,5 +590,6 @@
   </div>
   <div class="nav-bottom">
     <button onclick={onSettings}><Icon name="settings" />Settings</button>
+    <button onclick={onUsage}><Icon name="usage" />Usage</button>
   </div>
 </aside>

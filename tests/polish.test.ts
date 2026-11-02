@@ -229,7 +229,7 @@ test('settings preferences persist immediately and leave provider/instruction dr
   );
   await user.click(screen.getByRole('button', { name: 'Instructions' }));
   await user.type(screen.getByLabelText('Global personal instructions'), ' Be concise.');
-  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
+  await user.click(screen.getByRole('button', { name: 'Budget' }));
   expect(screen.getByText(/provider-reported cost plus locally estimated cost/)).toBeTruthy();
   expect(document.body.textContent).not.toContain('reported USD costs only');
   expect(document.body.textContent).not.toContain('OpenAI Direct costs are unavailable');
@@ -263,16 +263,14 @@ test('closing appearance-only settings does not ask to discard persisted prefere
   expect(loadAppearance().theme).toBe('light');
 });
 
-test('Settings exposes history and Usage and guards unsaved settings before navigation', async () => {
+test('Settings exposes history and budget, excludes Usage, and guards unsaved settings before navigation', async () => {
   const user = userEvent.setup();
   const onClose = vi.fn();
   const onHistory = vi.fn();
-  const onUsage = vi.fn();
   render(SettingsEditor, {
     settings,
     onClose,
     onHistory,
-    onUsage,
     onSave: vi.fn(),
     onRefresh: vi.fn(),
   });
@@ -283,12 +281,13 @@ test('Settings exposes history and Usage and guards unsaved settings before navi
   expect(screen.getByText('Discard unsaved changes?')).toBeTruthy();
   expect(onHistory).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Keep editing' }));
-  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
-  await user.click(screen.getByRole('button', { name: 'Open Usage' }));
+  await user.click(screen.getByRole('button', { name: 'Budget' }));
+  expect(screen.queryByRole('button', { name: /Usage/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Data & history' }));
+  await user.click(screen.getByRole('button', { name: 'All conversations' }));
   await user.click(screen.getByRole('button', { name: 'Discard changes' }));
   expect(onClose).toHaveBeenCalledOnce();
-  expect(onUsage).toHaveBeenCalledOnce();
-  expect(onHistory).not.toHaveBeenCalled();
+  expect(onHistory).toHaveBeenCalledWith(false);
 });
 
 test('dashboard shows cache breakdowns, estimates, unknown costs and budget progress by route', async () => {
@@ -375,7 +374,7 @@ test('an optional budget can be cleared while provider keys remain untouched', a
   const user = userEvent.setup();
   const onSave = vi.fn(async () => {});
   render(SettingsEditor, { settings, onSave, onClose: vi.fn(), onRefresh: vi.fn() });
-  await user.click(screen.getByRole('button', { name: 'Usage & budget' }));
+  await user.click(screen.getByRole('button', { name: 'Budget' }));
   await user.clear(screen.getByLabelText('Optional monthly budget in USD'));
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(onSave).toHaveBeenCalledWith('Explain assumptions.', null, null, null, 'auto', 3);
@@ -522,7 +521,7 @@ test.each(['Appearance', 'Providers', 'Web'])(
   },
 );
 
-test.each(['Web', 'Instructions', 'Usage & budget'])(
+test.each(['Web', 'Instructions', 'Budget'])(
   'dirty %s exposes Cancel and Save changes, with the existing discard guard',
   async (section) => {
     const user = userEvent.setup();

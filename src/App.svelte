@@ -909,6 +909,7 @@
         openConversation(id, messageId).catch((e) => (error = errorText(e)))}
       onConversationAction={conversationAction}
       onSettings={() => (settingsOpen = true)}
+      onUsage={showUsage}
     />
     {#if drawerOpen}<button
         class="drawer-shade mobile-only"
@@ -1102,7 +1103,6 @@
       if (error) throw new Error(error);
     }}
     onHistory={showHistory}
-    onUsage={showUsage}
     onClose={() => (settingsOpen = false)}
   />{/if}
 {#if usageOpen}<UsagePanel

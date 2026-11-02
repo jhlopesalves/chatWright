@@ -82,6 +82,7 @@ function showSidebar(selectedConversationId: string | null = 'shared', drawerOpe
     onSelectConversation: vi.fn(),
     onConversationAction: vi.fn(),
     onSettings: vi.fn(),
+    onUsage: vi.fn(),
   };
   const view = render(NavigationSidebar, {
     assistants: [assistant],
@@ -111,7 +112,7 @@ test('mobile drawer skips hidden desktop controls, traps focus and restores its 
   const first = screen.getByRole('button', { name: 'Search conversations' });
   expect(document.activeElement).toBe(first);
   await userEvent.setup().keyboard('{Shift>}{Tab}{/Shift}');
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Usage', exact: true }));
   await view.rerender({ drawerOpen: false });
   await tick();
   expect(document.activeElement).toBe(trigger);
@@ -185,7 +186,8 @@ test('secondary history, search and archive use the same sidebar with quiet init
   const actions = showSidebar('recent-0');
   expect(screen.getByRole('button', { name: /^Important work/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Archived conversations' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Usage' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Usage', exact: true }));
+  expect(actions.onUsage).toHaveBeenCalledOnce();
   await actions.view.component.openHistory();
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'All conversations' }));
   expect(screen.getByRole('button', { name: /^Recent 5/ })).toBeTruthy();
