@@ -21,6 +21,25 @@ impl RequestMode {
     }
 }
 
+/// Personal Chat-specific constraints and quality expectations for bespoke
+/// Artifacts. Kept operational and short: the model already knows web
+/// development; it needs the sandbox, fence and interaction contract. The fence
+/// rule mirrors `artifactCandidates()`, which deliberately associates separate
+/// CSS/JS fences only when a response contains exactly one HTML document.
+const ARTIFACT_VISUAL_GUIDANCE: &str = "\
+Artifact authoring (only when an Artifact is genuinely warranted; native tools remain the default):
+- Offline and self-contained: Artifacts run in an isolated sandbox with no network. Use only browser-native HTML, CSS and JavaScript (DOM, SVG, Canvas) and inline any data. Never rely on CDN scripts, npm or remote module imports, remote fonts, images or stylesheets, fetch/XHR/WebSocket or any other network resource.
+- Fences: for one Artifact, emit exactly one html fence plus optional css and js fences; Personal Chat combines them. If a response deliberately contains several HTML Artifacts, put each document's CSS and JavaScript inline inside its own html fence; never emit separate css/js fences shared by several documents.
+- When the user asks for something interactive, animated, dynamic, manipulable or moving, implement perceptible motion or direct manipulation; a clickable sequence of static frames is insufficient.
+- Continuity: build persistent DOM/SVG objects once, keep references and update their transform, opacity, fill/stroke or attributes; do not rebuild innerHTML or the whole SVG per step. Preserve object identity between states so changes move, fade or re-emphasise instead of hard-cutting.
+- Causality: when one change causes another, stage them in order (the cause, a brief readable intermediate state, then the effect) instead of changing every property at once.
+- Pacing guide: UI feedback ~120-200ms; semantic emphasis ~200-350ms; object movement ~350-650ms; autoplay dwells after each motion long enough to inspect the result. No bouncing, elastic overshoot, gratuitous pulsing, multi-second theatrics or constant idle motion. Prefer CSS transitions for state interpolation and requestAnimationFrame for continuous motion or simulation.
+- State and controls: derive rendering from one explicit state model (e.g. currentStep); Reset restores a deterministic initial state. Multi-step or autoplaying explanations get real Previous, Play/Pause, Next and Reset controls where meaningful; omit them for single-state or free-form demos. Prefer direct manipulation (drag, slider, select, toggle, hover/focus inspection) where it reveals relationships, and give every interaction immediate visible feedback.
+- Timers: never run overlapping playback timers; Pause, Reset, reaching the final step and document hiding (visibilitychange) stop playback; cancel unneeded animation frames.
+- Responsive: fit the iframe viewport rather than a fixed desktop size and use the available area; size SVG/Canvas to the container, recompute layout on resize (ResizeObserver), scale Canvas for devicePixelRatio, keep controls reachable at narrow widths and avoid page-level overflow.
+- Reduced motion: honour matchMedia('(prefers-reduced-motion: reduce)') by making transitions immediate or minimal while keeping every state change, control and meaning.
+- Accessibility: use native buttons and inputs; custom interactive objects need accessible labels, keyboard operation and visible focus; never make essential interaction mouse-only. Do not convey state by colour alone (add position, shape, border, label or text) and keep the palette restrained and coherent.";
+
 /// A policy belongs to one logical user turn, including retries of that turn.
 #[derive(Clone, Copy, Default)]
 pub struct RequestPolicy {
@@ -51,6 +70,7 @@ impl RequestPolicy {
         }
         if self.visual {
             parts.push("Visual mode: An explicit request for a visual or interactive explanation is a strong output requirement. Choose spatial structure, semantic emphasis and user-controlled steps: render_chart for quantitative relationships; render_diagram for genuine graphs, hierarchies and timelines; render_explainer for indexed sequences, slices/ranges, iteration, changing algorithm state, before/after comparisons and memory/binding/ownership models. For indexing, slicing and iteration over an array, use a sequence explainer with aligned indices, ranges and moving pointers. Do not replace a naturally spatial explanation with a vertical list of text cards or generic graph nodes. Add concise interpretation without repeating every visual detail in prose. Prefer native visual tools when their bounded grammar expresses the concept well; use the existing sandboxed HTML/CSS/JavaScript Artifact route for bespoke interaction that genuinely exceeds it, such as draggable regression points or a custom simulation. Native surfaces never accept raw HTML/SVG, CSS, JavaScript, URLs or model-controlled coordinates. At most three visual surfaces (charts, diagrams and explainers combined) per response.");
+            parts.push(ARTIFACT_VISUAL_GUIDANCE);
         }
         if self.study && self.visual {
             parts.push("Use visuals as teaching objects, not decoration. Where useful, let the learner inspect or step through the representation before reasoning about it. A follow-up learning activity is optional; do not force a quiz or visual into every explanation.");
@@ -153,6 +173,79 @@ mod tests {
     use crate::{attachments, db};
     use std::sync::{Arc, Mutex};
     use tokio::sync::oneshot;
+
+    #[test]
+    fn visual_policy_carries_artifact_authoring_contract_only_in_visual_mode() {
+        let visual = RequestPolicy {
+            study: false,
+            visual: true,
+        }
+        .instructions();
+        let lower = visual.to_lowercase();
+        // Concepts, not prose: wording may be refined without breaking this.
+        for concept in [
+            "self-contained",
+            "browser-native",
+            "no network",
+            "cdn",
+            "fetch",
+            "exactly one html fence",
+            "inline inside its own html fence",
+            "persistent",
+            "identity",
+            "hard-cutting",
+            "requestanimationframe",
+            "play/pause",
+            "reset",
+            "responsive",
+            "resizeobserver",
+            "prefers-reduced-motion",
+            "keyboard",
+            "colour alone",
+            "visibilitychange",
+            "native tools remain the default",
+            "prefer native visual tools",
+            "genuinely exceeds",
+        ] {
+            assert!(lower.contains(concept), "missing {concept}");
+        }
+        // Native surfaces stay preferred: the native routing precedes Artifacts.
+        assert!(
+            visual.find("render_explainer").unwrap() < visual.find("Artifact authoring").unwrap()
+        );
+        // Concise operational guidance, not a tutorial.
+        assert!(ARTIFACT_VISUAL_GUIDANCE.len() < 4_000);
+        // The contract is domain-neutral; worked examples belong in QA fixtures.
+        assert!(!ARTIFACT_VISUAL_GUIDANCE.to_lowercase().contains("k-means"));
+        for policy in [
+            RequestPolicy::default(),
+            RequestPolicy {
+                study: true,
+                visual: false,
+            },
+        ] {
+            assert!(!policy.instructions().contains("Artifact authoring"));
+        }
+    }
+
+    #[test]
+    fn both_providers_receive_identical_visual_artifact_guidance() {
+        let policy = RequestPolicy {
+            study: false,
+            visual: true,
+        };
+        let mut openai = serde_json::json!({"instructions": "Base"});
+        let mut openrouter = serde_json::json!({"messages": [{"role": "user", "content": "x"}]});
+        policy.apply("openai", &mut openai);
+        policy.apply("openrouter", &mut openrouter);
+        let guidance = ARTIFACT_VISUAL_GUIDANCE;
+        assert!(openai["instructions"].as_str().unwrap().contains(guidance));
+        assert_eq!(openrouter["messages"][0]["role"], "system");
+        assert!(openrouter["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains(guidance));
+    }
 
     #[test]
     fn branch_guard_blocks_active_and_deleting_sources() {

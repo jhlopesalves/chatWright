@@ -216,6 +216,11 @@ edits stay in memory; **Run** rebuilds the preview and clears its console, and
 block can share the message's CSS/JavaScript fences. Multiple HTML blocks remain
 independent candidates. Closing or switching releases the preview Blob URL.
 
+Visual mode keeps native charts, diagrams and explainers preferred. For bespoke
+Artifacts, its shared request policy specifies offline browser-native code,
+unambiguous HTML/CSS/JS fences, persistent objects and purposeful transitions,
+responsive layout, playback controls, reduced motion and keyboard access.
+
 Artifacts run only in a Blob iframe with `sandbox="allow-scripts"`, an opaque
 origin and a separate restrictive CSP. External resources, network connections,
 frames, forms, popups and parent navigation are blocked. The main application CSP
@@ -250,6 +255,20 @@ uv run --with playwright python tests/feature-batch-a-qa.py
 The Batch A harness exercises real Chromium image paste, both themes, side and
 overlay layouts, edited branching, Blob cleanup and sandbox probes under a
 release-equivalent inherited CSP. Screenshots and results go to `test-results/`.
+
+The authored motion fixture at `tests/qa.html?batch=artifact` tests centroid
+movement, draggable and keyboard-operated points, playback, deterministic Reset,
+resizing and reduced motion. A second response probes offline CSS/JS execution
+and blocked remote resources. These fixtures are never sent to a model. Run
+their browser acceptance checks using an existing Playwright installation:
+
+```sh
+PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/artifact-motion-qa.mjs
+```
+
+The harness measures actual CSS transition midpoints and retains start, middle
+and end screenshots, a playback recording and results in
+`test-results/artifact-motion/`. No project dependency is added for this QA.
 
 ## Android
 

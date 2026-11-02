@@ -22,6 +22,7 @@ import { surfaceFixtures } from './surface-fixtures';
 import { explainerFixtures } from './explainer-fixtures';
 import { visualLayoutFixtures } from './visual-layout-fixtures';
 import type { RequestMode } from '../src/lib/types';
+import { artifactQaMessages } from './artifact-fixtures';
 const began = performance.now();
 markStartup('modules-ready');
 const query = new URLSearchParams(location.search);
@@ -32,6 +33,7 @@ const batchB = query.get('batch') === 'b';
 const batchC = query.get('batch') === 'c';
 const batchC1 = query.get('batch') === 'c1';
 const visualLayout = query.get('batch') === 'layout';
+const artifactBatch = query.get('batch') === 'artifact';
 const long = query.get('long') === 'true';
 const mixed = query.get('mixed') === 'true';
 const populatedNavigation = query.get('navigation') === 'populated';
@@ -249,6 +251,33 @@ if (batchA && fixture.length >= 2) {
     fixture[3].content =
       '```html\n<h1>Second Artifact</h1><script>console.log("second")</script>\n```';
   }
+}
+if (artifactBatch) {
+  // Authored runtime-QA Artifacts only; these are never model templates.
+  fixture.splice(
+    0,
+    fixture.length,
+    ...Object.entries(artifactQaMessages).flatMap(([key, content], index) => [
+      {
+        ...webMessage,
+        id: `artifact-prompt-${key}`,
+        role: 'user' as const,
+        content: 'Show it moving and let me manipulate it.',
+        requestModes: ['visual'] as RequestMode[],
+        attachments: [],
+        web: null,
+        createdAt: new Date(Date.UTC(2026, 10, 2, 12, index * 2)).toISOString(),
+      },
+      {
+        ...webMessage,
+        id: `artifact-${key}`,
+        content,
+        attachments: [],
+        web: null,
+        createdAt: new Date(Date.UTC(2026, 10, 2, 12, index * 2 + 1)).toISOString(),
+      },
+    ]),
+  );
 }
 if (batchB && fixture.length >= 2) {
   const office: Attachment[] = (['document', 'spreadsheet', 'presentation'] as const).map(

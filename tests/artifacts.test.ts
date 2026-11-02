@@ -12,6 +12,7 @@ import {
   MAX_CONSOLE_ENTRIES,
 } from '../src/lib/artifacts';
 import { webMessage } from './web-fixtures';
+import { artifactQaMessages, kmeansCss, kmeansHtml, kmeansJs } from './artifact-fixtures';
 
 const fence = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``;
 const source = {
@@ -58,6 +59,62 @@ test('separate HTML candidates have no ambiguous CSS/JS associations', () => {
     { html: 'one', css: '', javascript: '' },
     { html: 'two', css: '', javascript: '' },
   ]);
+});
+// The Visual-mode authoring contract (RequestPolicy) mirrors these two rules:
+// one Artifact = one HTML fence + optional CSS/JS fences; several Artifacts =
+// each HTML document carries its own inline CSS/JS. The parser never guesses
+// which document owns a shared fence, so the model is told not to emit one.
+test('fence contract: authored single-Artifact fixture associates its CSS and JS fences', () => {
+  const [kmeans] = artifactCandidates(artifactQaMessages.kmeans, 'k');
+  expect(artifactCandidates(artifactQaMessages.kmeans, 'k')).toHaveLength(1);
+  expect(kmeans.source).toEqual({
+    html: kmeansHtml.trim(),
+    css: kmeansCss.trim(),
+    javascript: kmeansJs.trim(),
+  });
+});
+test('fence contract: multiple self-contained HTML documents keep only their inline resources', () => {
+  const documents = artifactCandidates(artifactQaMessages.inline, 'i');
+  expect(documents.map((d) => d.id)).toEqual(['i:0', 'i:1']);
+  for (const artifact of documents) {
+    expect(artifact.source.css).toBe('');
+    expect(artifact.source.javascript).toBe('');
+    expect(artifact.source.html).toMatch(/<style>[\s\S]*<script>/);
+  }
+});
+test('offline contract: inline CSS, JS and animation survive; network stays forbidden', () => {
+  const built = buildArtifactDocument(
+    artifactCandidates(artifactQaMessages.inline, 'i')[0].source,
+    'run',
+    'nonce',
+  );
+  const doc = new DOMParser().parseFromString(built, 'text/html');
+  const styles = Array.from(doc.querySelectorAll('style'), (s) => s.textContent).join('\n');
+  expect(styles).toContain('transition: transform 600ms');
+  expect(styles).toContain('@keyframes fade');
+  const inline = Array.from(doc.querySelectorAll('script:not([src])'));
+  expect(inline.every((s) => s.getAttribute('nonce') === 'nonce')).toBe(true);
+  expect(inline.some((s) => s.textContent?.includes('requestAnimationFrame'))).toBe(true);
+  // Remote resources are left inert for the CSP to refuse; none gains a nonce.
+  expect(doc.querySelector('script[src]')?.hasAttribute('nonce')).toBe(false);
+  // Personal Chat injects no generic motion into authored content.
+  expect(built).not.toMatch(/transition:\s*all/);
+  for (const directive of [
+    "default-src 'none'",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    'font-src data:',
+    'img-src data: blob:',
+  ])
+    expect(ARTIFACT_CSP).toContain(directive);
+  expect(ARTIFACT_CSP).not.toMatch(/https?:|wss?:|\*|'self'|allow-same-origin/);
+  // The authored motion fixture must itself be offline.
+  // (The SVG namespace URI is an identifier, not a resource load.)
+  expect(artifactQaMessages.kmeans).not.toMatch(
+    /(src|href)\s*=\s*["']?https?:|url\(\s*["']?https?:|@import|^\s*import\s|\bfetch\(|XMLHttpRequest|WebSocket/m,
+  );
 });
 test.each(['css', 'js', 'javascript', 'python', 'bash', 'rust', 'sql', ''])(
   '%s without HTML is never executable',
