@@ -164,6 +164,9 @@ pub fn build_request(
                 .as_deref()
                 .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
             {
+                // Stored state predates the current adapter in existing chats.
+                // Canonicalise at replay time without rewriting historical rows.
+                let items: Vec<_> = items.iter().filter_map(canonical_replay_item).collect();
                 let has_message = items.iter().any(|item| item["type"] == "message");
                 input.extend(items);
                 if has_message {
@@ -367,7 +370,76 @@ fn apply_web_item(result: &mut Completion, item: &Value) {
     }
 }
 
-/// Retain text, annotations and encrypted continuation without storing search pages.
+// Summary text is optional provider metadata, not private reasoning content.
+// Bound both its count and total UTF-8 bytes; never truncate opaque ciphertext.
+const MAX_REASONING_SUMMARY_PARTS: usize = 64;
+const MAX_REASONING_SUMMARY_BYTES: usize = 64 * 1024;
+
+/// The authoritative replay envelope for both response output and stored history.
+/// Only reasoning and assistant messages survive across turns. Function/hosted
+/// tool items belong exclusively to the existing same-request continuation path.
+fn canonical_replay_item(item: &Value) -> Option<Value> {
+    let mut saved = match item["type"].as_str()? {
+        "reasoning" => {
+            let mut summary = Vec::new();
+            let mut bytes = 0;
+            for part in item["summary"].as_array().into_iter().flatten() {
+                if summary.len() == MAX_REASONING_SUMMARY_PARTS {
+                    break;
+                }
+                if part["type"] != "summary_text" {
+                    continue;
+                }
+                if let Some(text) = part["text"].as_str() {
+                    if text.len() <= MAX_REASONING_SUMMARY_BYTES - bytes {
+                        bytes += text.len();
+                        summary.push(json!({"type":"summary_text","text":text}));
+                    }
+                }
+            }
+            // Legacy state omitted summary entirely. The empty array is required
+            // even when the provider did not return a user-facing summary.
+            let mut reasoning = json!({"type":"reasoning","summary":summary});
+            if let Some(encrypted) = item["encrypted_content"].as_str() {
+                reasoning["encrypted_content"] = json!(encrypted);
+            }
+            reasoning
+        }
+        "message" => {
+            let content: Vec<_> = item["content"].as_array().into_iter().flatten()
+                .filter(|part| part["type"] == "output_text")
+                .filter_map(|part| {
+                    let text = part["text"].as_str()?;
+                    let annotations: Vec<_> = part["annotations"].as_array().into_iter().flatten()
+                        .filter(|a| a["type"] == "url_citation"
+                            && a["url"].as_str().and_then(web::safe_url).is_some()
+                            && a["title"].is_string()
+                            && web::normalise_span(text,a["start_index"].as_u64(),a["end_index"].as_u64()).is_some())
+                        .map(|a| json!({"type":"url_citation","url":a["url"],"title":a["title"],"start_index":a["start_index"],"end_index":a["end_index"]})).collect();
+                    Some(json!({"type":"output_text","text":text,"annotations":annotations}))
+                }).collect();
+            // A malformed message must not suppress the trusted local text fallback.
+            if content.is_empty() {
+                return None;
+            }
+            let mut message = json!({"type":"message","role":"assistant","content":content});
+            if let Some(phase @ ("commentary" | "final_answer")) = item["phase"].as_str() {
+                message["phase"] = json!(phase);
+            }
+            message
+        }
+        _ => return None,
+    };
+    if let Some(id) = item["id"].as_str() {
+        saved["id"] = json!(id);
+    }
+    if let Some(status @ ("in_progress" | "completed" | "incomplete")) = item["status"].as_str() {
+        saved["status"] = json!(status);
+    }
+    Some(saved)
+}
+
+/// Retain text, annotations and canonical replay state without storing search pages.
 fn apply_response(result: &mut Completion, response: &Value) -> Option<String> {
     result.request_id = response["id"]
         .as_str()
@@ -404,18 +476,9 @@ fn apply_response(result: &mut Completion, response: &Value) -> Option<String> {
     for item in response["output"].as_array().into_iter().flatten() {
         match item["type"].as_str() {
             Some("web_search_call") => apply_web_item(result, item),
-            Some("reasoning") if item["encrypted_content"].is_string() => {
-                let mut opaque =
-                    json!({"type":"reasoning","encrypted_content":item["encrypted_content"]});
-                if let Some(id) = item["id"].as_str() {
-                    opaque["id"] = json!(id);
-                }
-                items.push(opaque);
-            }
             Some("message") => {
-                // Rebuild only documented assistant message fields. No search/fetch
-                // output is replayed or re-executed on a later local-history turn.
-                let mut content = Vec::new();
+                // Diagnose original annotations before canonical replay strips
+                // invalid ones; web accounting and warnings retain their meaning.
                 for part in item["content"].as_array().into_iter().flatten() {
                     if part["type"] != "output_text" {
                         continue;
@@ -430,25 +493,12 @@ fn apply_response(result: &mut Completion, response: &Value) -> Option<String> {
                         }
                     }
                     text.push_str(part_text);
-                    let annotations: Vec<_> = part["annotations"].as_array().into_iter().flatten()
-                        .filter(|a| a["type"] == "url_citation"
-                            && a["url"].as_str().and_then(web::safe_url).is_some()
-                            && a["title"].is_string()
-                            && web::normalise_span(part_text,a["start_index"].as_u64(),a["end_index"].as_u64()).is_some())
-                        .map(|a| json!({"type":"url_citation","url":a["url"],"title":a["title"],"start_index":a["start_index"],"end_index":a["end_index"]})).collect();
-                    content.push(
-                        json!({"type":"output_text","text":part_text,"annotations":annotations}),
-                    );
                 }
-                let mut saved = json!({"type":"message","role":"assistant","content":content});
-                for key in ["id", "status", "phase"] {
-                    if let Some(value) = item.get(key).filter(|value| value.is_string()) {
-                        saved[key] = value.clone();
-                    }
-                }
-                items.push(saved);
             }
             _ => {}
+        }
+        if let Some(saved) = canonical_replay_item(item) {
+            items.push(saved);
         }
     }
     if !text.is_empty() {
@@ -567,34 +617,9 @@ fn safe_continuation(output: &Value) -> AppResult<Value> {
                 }
                 safe.push(call);
             }
-            Some("reasoning") => {
-                let mut reasoning = json!({"type":"reasoning","summary":[]});
-                for key in ["id", "status", "encrypted_content"] {
-                    if let Some(value) = item[key].as_str() {
-                        reasoning[key] = json!(value);
-                    }
-                }
-                reasoning["summary"] = json!(item["summary"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|part| if part["type"] == "summary_text" {
-                        part["text"]
-                            .as_str()
-                            .map(|text| json!({"type":"summary_text","text":text}))
-                    } else {
-                        None
-                    })
-                    .collect::<Vec<_>>());
-                safe.push(reasoning);
-            }
-            Some("message") => {
-                let mut discarded = Completion::default();
-                if let Some(state) = apply_response(&mut discarded, &json!({"output":[item]})) {
-                    safe.extend(
-                        serde_json::from_str::<Vec<Value>>(&state)
-                            .map_err(|_| "Invalid assistant continuation")?,
-                    );
+            Some("reasoning" | "message") => {
+                if let Some(saved) = canonical_replay_item(item) {
+                    safe.push(saved);
                 }
             }
             Some("web_search_call") => {
@@ -837,6 +862,10 @@ pub(super) async fn stream_completion_at(
         state,
     ))
 }
+
+#[cfg(test)]
+#[path = "openai_replay_tests.rs"]
+mod replay_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1237,7 +1266,10 @@ mod tests {
         assert_eq!(request["max_output_tokens"], 500);
         assert!(request.get("temperature").is_none());
         assert_eq!(request["input"][0]["content"], user.content);
-        assert_eq!(request["input"][1]["encrypted_content"], "opaque");
+        assert_eq!(
+            request["input"][1],
+            json!({"type":"reasoning","id":"rs_1","encrypted_content":"opaque","summary":[]})
+        );
         assert_eq!(request["input"][2]["phase"], "final_answer");
         assert_eq!(request["input"][2]["content"][0]["text"], "Answer");
         assert_eq!(history.len(), 2);
@@ -1405,7 +1437,10 @@ mod tests {
         assert_eq!(completion.service_tier.as_deref(), Some("default"));
         assert!(completion.cost.is_none());
         let items: Value = serde_json::from_str(&state.unwrap()).unwrap();
-        assert_eq!(items[0]["encrypted_content"], "opaque");
+        assert_eq!(
+            items[0],
+            json!({"type":"reasoning","id":"rs_1","encrypted_content":"opaque","summary":[]})
+        );
         assert_eq!(items[1]["phase"], "final_answer");
     }
     #[test]

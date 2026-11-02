@@ -593,9 +593,17 @@ async fn http_loop(openai: bool) {
         assert_eq!(requests[1]["store"], false);
         assert!(requests[1].get("previous_response_id").is_none());
         let input = requests[1]["input"].as_array().unwrap();
-        assert!(input
+        let reasoning: Vec<_> = input
             .iter()
-            .any(|i| i["type"] == "reasoning" && i["encrypted_content"] == "opaque"));
+            .filter(|item| item["type"] == "reasoning")
+            .collect();
+        assert_eq!(
+            reasoning,
+            vec![
+                &json!({"type":"reasoning","id":"r","encrypted_content":"opaque","summary":[]}),
+                &json!({"type":"reasoning","id":"summary","summary":[{"type":"summary_text","text":"Bounded summary"}]}),
+            ]
+        );
         let outputs: Vec<_> = input
             .iter()
             .filter(|i| i["type"] == "function_call_output")

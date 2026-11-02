@@ -703,7 +703,19 @@ mod tests {
             assert!(body.contains("Exact historical attachment"));
             assert!(body.contains("data:image/png;base64,"));
             assert!(body.contains("data:application/pdf;base64,"));
-            assert!(body.contains("opaque-history") && body.contains("final_answer"));
+            let reasoning: Vec<_> = request["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["type"] == "reasoning")
+                .collect();
+            assert_eq!(
+                reasoning,
+                vec![
+                    &serde_json::json!({"type":"reasoning","id":"old-reasoning","encrypted_content":"opaque-history","summary":[]})
+                ]
+            );
+            assert!(body.contains("final_answer"));
             assert!(body.contains("Historical sourced answer"));
             assert_eq!(request["store"], false);
             // Switching provider still replays the same old structured files and
