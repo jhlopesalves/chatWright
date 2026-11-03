@@ -19,13 +19,7 @@ pub(crate) fn update_conversation(
     patch: ConversationPatch,
 ) -> AppResult<Conversation> {
     let conversation = db::update_conversation(&state.db, &id, patch)?;
-    if conversation.assistant_id.is_none() {
-        db::set_setting(
-            &state.db,
-            "quick_chat_route",
-            &format!("{}\n{}", conversation.provider_id, conversation.model_id),
-        )?;
-    }
+    db::remember_quick_route(&state.db, &conversation);
     Ok(conversation)
 }
 
@@ -45,18 +39,27 @@ pub(crate) fn branch_conversation(
     message_id: String,
     edited_content: Option<String>,
 ) -> AppResult<Conversation> {
-    let conversation = db::get_conversation(&state.db, &conversation_id)?;
+    branch_prepared(&state, &conversation_id, &message_id, edited_content)
+}
+
+pub(super) fn branch_prepared(
+    state: &AppState,
+    conversation_id: &str,
+    message_id: &str,
+    edited_content: Option<String>,
+) -> AppResult<Conversation> {
+    let conversation = db::get_conversation(&state.db, conversation_id)?;
     let reservation = Reservation::new(
         &state.generations,
-        &conversation_id,
+        conversation_id,
         conversation.assistant_id.as_deref(),
     )?;
     reservation.check_cancelled()?;
     match edited_content {
         Some(content) => {
-            db::branch_with_edited_user_message(&state.db, &conversation_id, &message_id, &content)
+            db::branch_with_edited_user_message(&state.db, conversation_id, message_id, &content)
         }
-        None => db::branch_conversation(&state.db, &conversation_id, &message_id),
+        None => db::branch_conversation(&state.db, conversation_id, message_id),
     }
 }
 

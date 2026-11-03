@@ -144,7 +144,7 @@ pub fn start_chat_with_attachments(
     content: &str,
     attachment_ids: &[String],
 ) -> AppResult<StartedChat> {
-    start_chat_with_request(db, input, content, attachment_ids, &[])
+    start_chat_with_request(db, input, content, attachment_ids, &[], || Ok(()))
 }
 
 pub fn start_chat_with_request(
@@ -153,6 +153,7 @@ pub fn start_chat_with_request(
     content: &str,
     attachment_ids: &[String],
     modes: &[crate::generation::RequestMode],
+    check_cancelled: impl Fn() -> AppResult<()>,
 ) -> AppResult<StartedChat> {
     if content.trim().is_empty() && attachment_ids.is_empty() {
         return Err("Message is empty".into());
@@ -180,6 +181,7 @@ pub fn start_chat_with_request(
         .replace('\n', " ");
     let mut connection = db.lock().map_err(|_| "Database lock failed".to_string())?;
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    check_cancelled()?;
     transaction
         .execute(
             "INSERT INTO conversations(id,assistant_id,title,folder_id,provider_id,model_id,generation_settings,created_at,updated_at,web_mode)
@@ -213,6 +215,7 @@ pub fn start_chat_with_request(
     user.attachments = crate::attachments::message_attachments(&transaction, &user_id)
         .map_err(|e| e.to_string())?;
     user.request_modes = modes.to_vec();
+    check_cancelled()?;
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(StartedChat { conversation, user })
 }
@@ -241,48 +244,72 @@ where
 }
 
 pub fn update_conversation(db: &Db, id: &str, patch: ConversationPatch) -> AppResult<Conversation> {
-    let mut old = get_conversation(db, id)?;
-    if let Some(title) = patch.title {
+    if let Some(title) = &patch.title {
         if title.trim().is_empty() {
             return Err("Title is required".into());
         }
-        old.title = title.trim().into();
     }
-    if let Some(folder) = patch.folder_id {
-        old.folder_id = folder;
-    }
-    if let Some(pinned) = patch.pinned {
-        old.pinned = pinned;
-    }
-    if let Some(archived) = patch.archived {
-        old.archived = archived;
-    }
-    if let Some(provider) = patch.provider_id {
-        if !valid_provider(&provider) {
+    if let Some(provider) = &patch.provider_id {
+        if !valid_provider(provider) {
             return Err("Unknown provider".into());
         }
-        old.provider_id = provider;
     }
-    if let Some(model) = patch.model_id {
+    if let Some(model) = &patch.model_id {
         if model.trim().is_empty() {
             return Err("Model is required".into());
         }
-        old.model_id = model;
     }
-    if let Some(settings) = patch.generation_settings {
+    if let Some(settings) = &patch.generation_settings {
         if !settings.is_object() {
             return Err("Invalid settings".into());
         }
-        old.generation_settings = settings;
     }
-    if let Some(web_mode) = patch.web_mode {
-        validate_web_mode(&web_mode)?;
-        old.web_mode = web_mode;
+    if let Some(web_mode) = &patch.web_mode {
+        validate_web_mode(web_mode)?;
     }
-    let time = now();
+    use rusqlite::types::Value;
+    let mut fields = vec![("updated_at", Value::Text(now()))];
+    if let Some(title) = patch.title {
+        fields.push(("title", Value::Text(title.trim().into())));
+    }
+    if let Some(folder) = patch.folder_id {
+        fields.push(("folder_id", folder.map(Value::Text).unwrap_or(Value::Null)));
+    }
+    if let Some(pinned) = patch.pinned {
+        fields.push(("pinned", Value::Integer(pinned.into())));
+    }
+    if let Some(archived) = patch.archived {
+        fields.push(("archived", Value::Integer(archived.into())));
+    }
+    if let Some(provider) = patch.provider_id {
+        fields.push(("provider_id", Value::Text(provider)));
+    }
+    if let Some(model) = patch.model_id {
+        fields.push(("model_id", Value::Text(model)));
+    }
+    if let Some(settings) = patch.generation_settings {
+        fields.push(("generation_settings", Value::Text(settings.to_string())));
+    }
+    if let Some(mode) = patch.web_mode {
+        fields.push(("web_mode", Value::Text(mode)));
+    }
+    // Column names are internal constants; every supplied value is bound. Only
+    // supplied fields participate, so unrelated concurrent patches survive.
+    let assignments = fields
+        .iter()
+        .map(|(name, _)| format!("{name}=?"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut values = fields
+        .into_iter()
+        .map(|(_, value)| value)
+        .collect::<Vec<_>>();
+    values.push(Value::Text(id.into()));
     with_db(db, |c| {
-        c.execute("UPDATE conversations SET title=?2,folder_id=?3,pinned=?4,archived=?5,provider_id=?6,model_id=?7,generation_settings=?8,updated_at=?9,web_mode=?10 WHERE id=?1",
-            params![id,old.title,old.folder_id,old.pinned,old.archived,old.provider_id,old.model_id,old.generation_settings.to_string(),time,old.web_mode])?;
+        c.execute(
+            &format!("UPDATE conversations SET {assignments} WHERE id=?"),
+            rusqlite::params_from_iter(values),
+        )?;
         c.query_row(
             &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id=?1"),
             [id],

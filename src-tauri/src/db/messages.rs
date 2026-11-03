@@ -136,6 +136,7 @@ pub fn insert_user_message(
     insert_user_request(db, conversation_id, content, ids, &[], false)
 }
 
+#[cfg(test)]
 pub fn insert_user_request(
     db: &Db,
     conversation_id: &str,
@@ -171,6 +172,95 @@ pub fn insert_user_request(
     message.study_response = study_response;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(message)
+}
+
+pub struct NewUserTurn<'a> {
+    pub content: &'a str,
+    pub attachment_ids: &'a [String],
+    pub modes: &'a [crate::generation::RequestMode],
+    pub study_response: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptedTurn {
+    pub user: Option<Message>,
+    pub assistant: Message,
+}
+
+/// Accept a fully prepared turn atomically. None retries the saved user turn;
+/// provider execution is deliberately outside this transaction.
+pub fn accept_generation_turn(
+    db: &Db,
+    conversation: &Conversation,
+    turn: Option<NewUserTurn<'_>>,
+    check_cancelled: impl Fn() -> AppResult<()>,
+) -> AppResult<AcceptedTurn> {
+    let mut connection = db.lock().map_err(|_| "Database lock failed")?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    check_cancelled()?;
+    let time = now();
+    let user = if let Some(turn) = turn {
+        if turn.content.trim().is_empty() && turn.attachment_ids.is_empty() {
+            return Err("Message is empty".into());
+        }
+        let id = new_id();
+        tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at) VALUES (?1,?2,'user',?3,'complete',?4)", params![id,conversation.id,turn.content.trim(),time]).map_err(|e| e.to_string())?;
+        crate::attachments::link(&tx, &id, turn.attachment_ids)?;
+        super::surfaces::save_modes(&tx, &id, turn.modes, turn.study_response)?;
+        let title = if turn.content.trim().is_empty() {
+            "Attached files".into()
+        } else {
+            turn.content
+                .trim()
+                .chars()
+                .take(56)
+                .collect::<String>()
+                .replace('\n', " ")
+        };
+        tx.execute("UPDATE conversations SET title=?2 WHERE id=?1 AND title='New conversation' AND NOT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?1 AND role='user' AND id<>?3)", params![conversation.id,title,id]).map_err(|e| e.to_string())?;
+        let mut message = tx
+            .query_row(
+                &format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE id=?1"),
+                [&id],
+                message_row,
+            )
+            .map_err(|e| e.to_string())?;
+        message.attachments =
+            crate::attachments::message_attachments(&tx, &id).map_err(|e| e.to_string())?;
+        message.request_modes = turn.modes.to_vec();
+        message.study_response = turn.study_response;
+        Some(message)
+    } else {
+        let has_user: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?1 AND role='user')",
+                [&conversation.id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !has_user {
+            return Err("No user message to retry".into());
+        }
+        None
+    };
+    let id = new_id();
+    tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id) VALUES (?1,?2,'assistant','','partial',?3,?4,?5)", params![id,conversation.id,time,conversation.provider_id,conversation.model_id]).map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE conversations SET updated_at=?2 WHERE id=?1",
+        params![conversation.id, time],
+    )
+    .map_err(|e| e.to_string())?;
+    let assistant = tx
+        .query_row(
+            &format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE id=?1"),
+            [&id],
+            message_row,
+        )
+        .map_err(|e| e.to_string())?;
+    check_cancelled()?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(AcceptedTurn { user, assistant })
 }
 
 #[derive(Clone, Serialize)]
@@ -508,6 +598,7 @@ pub fn generation_result(
     })
 }
 
+#[cfg(test)]
 pub fn insert_message(
     db: &Db,
     conversation_id: &str,

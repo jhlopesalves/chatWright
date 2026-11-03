@@ -182,6 +182,7 @@ async fn production_tools_persist_idempotently_hydrate_branch_cascade_and_preser
         "Explain ownership",
         &[],
         &[RequestMode::Study, RequestMode::Visual],
+        || Ok(()),
     )
     .unwrap();
     let reply = db::insert_message(

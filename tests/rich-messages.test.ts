@@ -291,6 +291,36 @@ test('draft attachments survive navigation independently; selecting in New chat 
   expect(api.ingestAttachment).not.toHaveBeenCalled();
 });
 
+test('attachment preparation locks the current route and Stop restores editing without dispatch', async () => {
+  const u = user();
+  let finish!: (value: Attachment) => void;
+  vi.mocked(api.ingestAttachment).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.mocked(api.stop).mockResolvedValue();
+  render(App);
+  await screen.findByRole('main');
+  await u.upload(fileInput(), new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+  await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await waitFor(() => expect(api.ingestAttachment).toHaveBeenCalledOnce());
+  expect(screen.getByRole('button', { name: /^Choose model:/ })).toHaveProperty('disabled', true);
+  await u.click(screen.getByRole('button', { name: 'Stop', exact: true }));
+  finish(attachment);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /^Choose model:/ })).toHaveProperty(
+      'disabled',
+      false,
+    ),
+  );
+  expect(api.send).not.toHaveBeenCalled();
+  expect(api.startChat).not.toHaveBeenCalled();
+  expect(screen.getByText('notes.txt')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('an attachment-only first send commits IDs and renders the sent file without dumping its contents', async () => {
   const u = user();
   const saved = { ...source, id: 'new', title: 'Attached files', assistantId: null };

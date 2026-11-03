@@ -19,6 +19,13 @@ pub use tool_runs::{request_tool_run, update_tool_run};
 #[cfg(test)]
 mod test_support;
 
+#[cfg(test)]
+#[path = "tests/conversation_patch.rs"]
+mod conversation_patch;
+#[cfg(test)]
+#[path = "tests/turn_acceptance.rs"]
+mod turn_acceptance;
+
 pub use assistants::{
     delete_assistant, delete_assistant_with_conversations, get_assistant, list_assistants,
     save_assistant, Assistant, AssistantInput,
@@ -35,13 +42,16 @@ pub use conversations::{create_conversation, start_chat, start_chat_with_attachm
 pub use folders::{delete_folder, list_folders, save_folder, Folder};
 #[cfg(test)]
 pub use messages::insert_user_message;
-pub use messages::insert_user_request;
 pub use messages::{
-    draft_message, finish_message, generation_history, generation_result, insert_message,
-    list_messages, message_page, GenerationResult, HistoryInput, Message, MessageOutcome,
-    MessagePage, MessagePageInput,
+    accept_generation_turn, draft_message, finish_message, generation_history, generation_result,
+    list_messages, message_page, AcceptedTurn, GenerationResult, HistoryInput, Message,
+    MessageOutcome, MessagePage, MessagePageInput, NewUserTurn,
 };
+#[cfg(test)]
+pub use messages::{insert_message, insert_user_request};
 pub use models::{list_models, replace_models, Model};
 pub use search::{search_conversations, SearchResult};
-pub use settings::{save_settings, set_setting, setting, web_settings};
+#[cfg(test)]
+pub use settings::set_setting;
+pub use settings::{remember_quick_route, save_settings, setting, web_settings};
 pub use usage::{usage, ModelUsage, UsageSummary};

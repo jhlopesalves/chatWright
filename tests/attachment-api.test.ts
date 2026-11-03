@@ -27,6 +27,24 @@ function syntheticFile(bytes: Uint8Array) {
   } as File;
 }
 
+test('pending preparation identity crosses start_chat IPC separately from persisted conversation input', async () => {
+  const { api } = await import('../src/lib/api');
+  const input = {
+    assistantId: null,
+    folderId: null,
+    providerId: 'openai' as const,
+    modelId: 'fixture',
+    generationSettings: {},
+    webMode: 'off' as const,
+  };
+  await api.startChat({ ...input, preparationId: 'pending:frontend-identity' }, 'question');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('start_chat', {
+    preparationId: 'pending:frontend-identity',
+    input,
+    content: 'question',
+  });
+});
+
 test.each([false, true])(
   'ingestion uses bounded %s Android/base64 or desktop/raw IPC and exact bytes',
   async (android) => {

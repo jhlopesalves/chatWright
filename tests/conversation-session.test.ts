@@ -28,6 +28,26 @@ function fixture() {
   session.initialise([webConversation]);
   return { session, backend };
 }
+test('pending preparation cannot promote a discarded workspace from a stale acknowledgement', async () => {
+  const { session } = fixture();
+  const id = session.newChat(webConversation);
+  await session.open(id);
+  await session.remove(id);
+  session.promote(id, { conversation: { ...webConversation, id: 'stale' }, user: webMessage });
+  expect(get(session).pending).toEqual([]);
+  expect(get(session).conversations.some((c) => c.id === 'stale')).toBe(false);
+  expect(get(session).selectedId).toBeNull();
+});
+test('pending discard confirmed after promotion removes the authoritative conversation', async () => {
+  const { session, backend } = fixture();
+  const id = session.newChat(webConversation);
+  await session.open(id);
+  session.promote(id, { conversation: { ...webConversation, id: 'accepted' }, user: webMessage });
+  await session.remove(id);
+  expect(backend.deleteConversation).toHaveBeenCalledExactlyOnceWith('accepted');
+  expect(get(session).conversations.some((c) => c.id === 'accepted')).toBe(false);
+  expect(get(session).selectedId).toBeNull();
+});
 test('latest page is bounded; repeated prepends recover every ordered identity exactly once', async () => {
   const { session, backend } = fixture();
   await session.open(webConversation.id);

@@ -166,6 +166,10 @@ pub(crate) struct Reservation {
     finished: watch::Sender<bool>,
 }
 impl Reservation {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
     pub(crate) fn new(
         generations: &Coordination,
         id: &str,

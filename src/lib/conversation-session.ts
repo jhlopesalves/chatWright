@@ -43,6 +43,7 @@ export function createConversationSession(
   streams: Map<string, StreamState>,
   deleted: Set<string>,
   backend: SessionApi = api,
+  beforeRemove: (id: string) => Promise<void> = async () => {},
 ) {
   const state = writable<SessionState>({
     conversations: [],
@@ -56,6 +57,7 @@ export function createConversationSession(
     targetId: null,
   });
   const finals = new Map<string, Message>();
+  const promotions = new Map<string, string>();
   let navigationRevision = 0;
   let selectionRevision = 0;
   let disposed = false;
@@ -259,8 +261,20 @@ export function createConversationSession(
       }
     },
     async remove(id: string) {
-      if (!snapshot().pending.some((c) => c.id === id)) await backend.deleteConversation(id);
+      const originalId = id;
+      id = promotions.get(id) ?? id;
+      const pending = snapshot().pending.some((c) => c.id === id);
+      // Suppress stale acknowledgements before waiting for bounded preparation.
+      deleted.add(originalId);
       deleted.add(id);
+      try {
+        await beforeRemove(id);
+        if (!pending) await backend.deleteConversation(id);
+      } catch (error) {
+        deleted.delete(originalId);
+        deleted.delete(id);
+        throw error;
+      }
       streams.delete(id);
       navigationRevision++;
       state.update((s) => ({
@@ -280,6 +294,9 @@ export function createConversationSession(
       return conversation;
     },
     promote(pendingId: string, result: StartedChat) {
+      if (disposed || deleted.has(pendingId) || !snapshot().pending.some((c) => c.id === pendingId))
+        return false;
+      promotions.set(pendingId, result.conversation.id);
       upsert(result.conversation);
       state.update((s) => ({
         ...s,
@@ -292,6 +309,7 @@ export function createConversationSession(
             }
           : {}),
       }));
+      return true;
     },
     reconcile(result: { message: Message; conversation: Conversation }) {
       if (deleted.has(result.conversation.id) || disposed) return;
@@ -315,6 +333,7 @@ export function createConversationSession(
       });
     },
     sent(id: string, result: SendResult) {
+      if (disposed || deleted.has(id)) return;
       state.update((s) => {
         if (s.selectedId !== id || s.page.hasMoreAfter) return s;
         const stream = streams.get(id);

@@ -53,12 +53,13 @@ export const api = {
   deleteFolder: (id: string) => invoke<void>('delete_folder', { id }),
   conversations: () => invoke<Conversation[]>('list_conversations'),
   startChat: (
-    input: StartChatInput,
+    { preparationId, ...input }: StartChatInput & { preparationId: string },
     content: string,
     attachmentIds: string[] = [],
     requestModes: RequestMode[] = [],
   ) =>
     invoke<StartedChat>('start_chat', {
+      preparationId,
       input,
       content,
       ...(attachmentIds.length ? { attachmentIds } : {}),

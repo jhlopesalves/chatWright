@@ -186,8 +186,10 @@
             ></button
           >{/if}
       </div>
-      {#if phase === 'generating'}<button class="stop send-button" type="button" onclick={onStop}
-          ><Icon name="stop" />Stop</button
+      {#if preparing || phase === 'generating'}<button
+          class="stop send-button"
+          type="button"
+          onclick={onStop}><Icon name="stop" />Stop</button
         >
       {:else}<button
           class="primary send-button"

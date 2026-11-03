@@ -1,0 +1,262 @@
+import { beforeEach, expect, test, vi } from 'vitest';
+import { get } from 'svelte/store';
+import { api } from '../src/lib/api';
+import { createGenerationController } from '../src/lib/generation';
+import { createConversationSession } from '../src/lib/conversation-session';
+import { historyPage } from './history-fixture';
+import { webConversation, webMessage } from './web-fixtures';
+import type { Attachment, SendResult, StartedChat } from '../src/lib/types';
+
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock('../src/lib/api', () => ({
+  api: Object.fromEntries(
+    [
+      'conversations',
+      'messagePage',
+      'updateConversation',
+      'deleteConversation',
+      'branch',
+      'startChat',
+      'send',
+      'stop',
+      'ingestAttachment',
+      'discardAttachments',
+    ].map((name) => [name, vi.fn()]),
+  ),
+  errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(api.conversations).mockResolvedValue([webConversation]);
+  vi.mocked(api.messagePage).mockResolvedValue(historyPage([]));
+  vi.mocked(api.stop).mockResolvedValue();
+  vi.mocked(api.deleteConversation).mockResolvedValue();
+  vi.mocked(api.discardAttachments).mockResolvedValue();
+});
+function fixture(pending = false) {
+  const generation = createGenerationController(vi.fn(), vi.fn(), vi.fn());
+  const session = createConversationSession(
+    generation.streams,
+    generation.deleted,
+    api,
+    generation.cancelAndWait,
+  );
+  session.initialise([webConversation]);
+  const id = pending ? session.newChat(webConversation) : webConversation.id;
+  const hooks = { session, consumeDraft: vi.fn(), onError: vi.fn(), onRoute: vi.fn() };
+  const input = {
+    id,
+    content: 'question',
+    sentText: 'question',
+    files: [],
+    retry: false,
+    ...(pending ? { pending: get(session).pending[0] } : {}),
+  };
+  return { generation, session, id, hooks, input };
+}
+const attachment: Attachment = {
+  id: 'staged',
+  originalName: 'notes.txt',
+  kind: 'text',
+  mimeType: 'text/plain',
+  sizeBytes: 5,
+  sha256: 'fixture',
+  createdAt: '2026-11-03',
+};
+
+test.each([false, true])(
+  'generation cancellation during attachment preparation prevents dispatch and preserves the draft (pending=%s)',
+  async (pending) => {
+    const f = fixture(pending);
+    const entered = deferred<void>();
+    const upload = deferred<Attachment>();
+    vi.mocked(api.ingestAttachment).mockImplementation(() => {
+      entered.resolve();
+      return upload.promise;
+    });
+    const send = f.generation.send(
+      { ...f.input, files: [{ id: 'draft-file', file: new File(['notes'], 'notes.txt') }] },
+      f.hooks,
+    );
+    await entered.promise;
+    expect(get(f.generation.phases).get(f.id)).toBe('preparing_attachments');
+    await f.generation.stop(f.id);
+    upload.resolve(attachment);
+    expect(await send).toBe(false);
+    expect(api.startChat).not.toHaveBeenCalled();
+    expect(api.send).not.toHaveBeenCalled();
+    expect(api.discardAttachments).toHaveBeenCalledExactlyOnceWith(['staged']);
+    expect(f.hooks.consumeDraft).not.toHaveBeenCalled();
+    expect(f.hooks.onError.mock.calls).toEqual([['', f.id]]);
+    expect(get(f.generation.phases).get(f.id)).toBe('idle');
+    // No stale cancellation token suppresses a subsequent logical send.
+    if (pending) vi.mocked(api.startChat).mockRejectedValueOnce('fixture retry preflight');
+    else vi.mocked(api.send).mockRejectedValueOnce('fixture retry preflight');
+    await f.generation.send(f.input, f.hooks);
+    expect(pending ? api.startChat : api.send).toHaveBeenCalledOnce();
+    f.generation.dispose();
+  },
+);
+
+test('pending preparation Stop addresses the same identity as startChat and returns to idle without an alert', async () => {
+  const f = fixture(true);
+  const entered = deferred<void>();
+  const prepared = deferred<StartedChat>();
+  vi.mocked(api.startChat).mockImplementation(() => {
+    entered.resolve();
+    return prepared.promise;
+  });
+  const send = f.generation.send(f.input, f.hooks);
+  await entered.promise;
+  expect(api.startChat).toHaveBeenCalledWith(
+    expect.objectContaining({ preparationId: f.id }),
+    'question',
+    [],
+  );
+  await f.generation.stop(f.id);
+  expect(api.stop).toHaveBeenCalledExactlyOnceWith(f.id);
+  prepared.reject('Cancelled');
+  expect(await send).toBe(false);
+  expect(get(f.generation.phases).get(f.id)).toBe('idle');
+  expect(f.hooks.onError.mock.calls).toEqual([['', f.id]]);
+  expect(get(f.session).pending.map((c) => c.id)).toEqual([f.id]);
+  expect(api.send).not.toHaveBeenCalled();
+});
+
+test('generation cancellation settles cleanup before an immediate resend can acquire the same identity', async () => {
+  const f = fixture();
+  const entered = deferred<void>();
+  const upload = deferred<Attachment>();
+  const cleaning = deferred<void>();
+  const cleaned = deferred<void>();
+  vi.mocked(api.ingestAttachment).mockImplementationOnce(() => {
+    entered.resolve();
+    return upload.promise;
+  });
+  vi.mocked(api.discardAttachments).mockImplementationOnce(() => {
+    cleaning.resolve();
+    return cleaned.promise;
+  });
+  const send = f.generation.send(
+    { ...f.input, files: [{ id: 'draft-file', file: new File(['notes'], 'notes.txt') }] },
+    f.hooks,
+  );
+  await entered.promise;
+  await f.generation.stop(f.id);
+  upload.resolve(attachment);
+  await cleaning.promise;
+  expect(get(f.generation.phases).get(f.id)).toBe('preparing_attachments');
+  expect(await f.generation.send(f.input, f.hooks)).toBe(false);
+  expect(api.send).not.toHaveBeenCalled();
+  cleaned.resolve();
+  await send;
+  expect(get(f.generation.phases).get(f.id)).toBe('idle');
+  const next = deferred<SendResult>();
+  const dispatch = deferred<void>();
+  vi.mocked(api.send).mockImplementationOnce(() => {
+    dispatch.resolve();
+    return next.promise;
+  });
+  const resend = f.generation.send(f.input, f.hooks);
+  await dispatch.promise;
+  await f.generation.stop(f.id);
+  expect(api.stop).toHaveBeenLastCalledWith(f.id);
+  next.reject('Cancelled');
+  await resend;
+  expect(get(f.generation.phases).get(f.id)).toBe('idle');
+});
+
+test('pending preparation discard waits for stale acknowledgement cleanup and cannot resurrect or execute a provider', async () => {
+  const f = fixture(true);
+  await f.session.open(f.id);
+  const entered = deferred<void>();
+  const prepared = deferred<StartedChat>();
+  const deleting = deferred<void>();
+  const deleted = deferred<void>();
+  const persisted = new Set<string>();
+  vi.mocked(api.startChat).mockImplementation(() => {
+    entered.resolve();
+    return prepared.promise;
+  });
+  vi.mocked(api.deleteConversation).mockImplementation(async (id) => {
+    deleting.resolve();
+    await deleted.promise;
+    persisted.delete(id);
+  });
+  const send = f.generation.send(f.input, f.hooks);
+  await entered.promise;
+  let removed = false;
+  const remove = f.session.remove(f.id).then(() => {
+    removed = true;
+  });
+  expect(f.generation.deleted.has(f.id)).toBe(true);
+  expect(api.stop).toHaveBeenCalledWith(f.id);
+  persisted.add('accepted');
+  prepared.resolve({ conversation: { ...webConversation, id: 'accepted' }, user: webMessage });
+  await deleting.promise;
+  expect(removed).toBe(false);
+  expect(get(f.session).conversations.some((c) => c.id === 'accepted')).toBe(false);
+  deleted.resolve();
+  await Promise.all([send, remove]);
+  expect(get(f.session).pending).toEqual([]);
+  expect(get(f.session).selectedId).toBeNull();
+  expect(get(f.session).conversations.some((c) => c.id === 'accepted')).toBe(false);
+  expect(persisted.size).toBe(0);
+  expect(api.send).not.toHaveBeenCalled();
+  expect(f.hooks.onRoute).not.toHaveBeenCalled();
+  expect(f.hooks.consumeDraft).not.toHaveBeenCalled();
+  expect(get(f.generation.phases).get(f.id)).toBe('idle');
+});
+
+test('pending discard reports cleanup failure and does not silently finish leaving an accepted conversation', async () => {
+  const f = fixture(true);
+  const entered = deferred<void>();
+  const prepared = deferred<StartedChat>();
+  vi.mocked(api.startChat).mockImplementation(() => {
+    entered.resolve();
+    return prepared.promise;
+  });
+  vi.mocked(api.deleteConversation).mockRejectedValueOnce(new Error('database unavailable'));
+  const send = f.generation.send(f.input, f.hooks);
+  await entered.promise;
+  const remove = expect(f.session.remove(f.id)).rejects.toThrow('database unavailable');
+  prepared.resolve({ conversation: { ...webConversation, id: 'accepted' }, user: webMessage });
+  await Promise.all([send, remove]);
+  expect(f.hooks.onError).toHaveBeenLastCalledWith('database unavailable', f.id);
+  expect(get(f.session).pending).toHaveLength(1);
+  expect(api.send).not.toHaveBeenCalled();
+});
+
+test('deletion suppresses a stale send acknowledgement and leaves unrelated conversations usable', async () => {
+  const f = fixture();
+  await f.session.open(f.id);
+  const entered = deferred<void>();
+  const accepted = deferred<SendResult>();
+  vi.mocked(api.send).mockImplementation(() => {
+    entered.resolve();
+    return accepted.promise;
+  });
+  const send = f.generation.send(f.input, f.hooks);
+  await entered.promise;
+  const remove = f.session.remove(f.id);
+  accepted.resolve({
+    user: webMessage,
+    assistant: { ...webMessage, id: 'assistant', role: 'assistant' },
+  });
+  await Promise.all([send, remove]);
+  expect(get(f.session).selectedId).toBeNull();
+  expect(get(f.session).conversations).toEqual([]);
+  expect(api.deleteConversation).toHaveBeenCalledExactlyOnceWith(f.id);
+  const other = f.session.newChat(webConversation);
+  await f.session.patch(other, { modelId: 'other-model' });
+  expect(get(f.session).pending[0].modelId).toBe('other-model');
+});

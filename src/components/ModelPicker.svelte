@@ -10,6 +10,7 @@
   import { supportsWeb } from '../lib/web';
   import type { WebMode } from '../lib/types';
   export let models: Model[];
+  export let disabled = false;
   export let requiredInput: Pick<Attachment, 'kind' | 'originalName'>[] = [];
   export let webMode: WebMode = 'off';
   export let modelId: string;
@@ -31,6 +32,7 @@
     ? []
     : recent.flatMap((key) => models.filter((model) => routeKey(model) === key));
   let open = false;
+  $: if (disabled) open = false;
   let showUnverified = false;
   let picker: HTMLDivElement;
   let trigger: HTMLButtonElement;
@@ -57,6 +59,7 @@
     ...available.filter((model) => !recentModels.includes(model)),
   ].slice(0, 80);
   export async function show() {
+    if (disabled) return;
     open = true;
     query = '';
     showUnverified = false;
@@ -65,6 +68,7 @@
     searchInput?.focus();
   }
   async function toggle() {
+    if (disabled) return;
     open = !open;
     query = '';
     showUnverified = false;
@@ -79,6 +83,7 @@
     if (restoreFocus) trigger?.focus();
   }
   function select(model: Model) {
+    if (disabled) return;
     recent = [routeKey(model), ...recent.filter((key) => key !== routeKey(model))].slice(0, 8);
     try {
       localStorage.setItem('personal-chat-recent-models', JSON.stringify(recent));
@@ -135,6 +140,7 @@
     bind:this={trigger}
     class="model-trigger"
     type="button"
+    {disabled}
     onclick={toggle}
     aria-haspopup="dialog"
     aria-expanded={open}

@@ -3,6 +3,7 @@ import { get } from 'svelte/store';
 import { listen } from '@tauri-apps/api/event';
 import { createGenerationController } from '../src/lib/generation';
 import type { StreamEvent } from '../src/lib/types';
+import { api } from '../src/lib/api';
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 let receive: (event: { payload: StreamEvent }) => Promise<void>;
 const stop = vi.fn();
@@ -82,4 +83,16 @@ test('disposing while the native listener installs releases it and suppresses pe
   await receive(event());
   await vi.advanceTimersByTimeAsync(200);
   expect(flush).not.toHaveBeenCalled();
+});
+
+test('generation cancellation does not conceal an authoritative persistence failure', async () => {
+  vi.spyOn(api, 'stop').mockResolvedValueOnce();
+  const controller = createGenerationController(vi.fn(), vi.fn(), vi.fn());
+  await controller.start();
+  await controller.stop('a');
+  await receive(
+    event({ done: true, error: 'Could not save the response locally: fixture', delta: '' }),
+  );
+  expect(get(controller.phases).get('a')).toBe('error');
+  controller.dispose();
 });

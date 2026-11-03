@@ -89,10 +89,13 @@ test('generation allows drafting and attachment selection, blocks sending, expos
     true,
   );
 });
-test('attachment preparation truthfully has no Stop; IME Enter and Shift+Enter do not send', async () => {
+test('generation cancellation is available during preparation; IME Enter and Shift+Enter do not send', async () => {
   const view = composer({ phase: 'preparing_attachments', value: 'draft' });
   expect(screen.getByRole('status').textContent).toContain('Preparing attachments');
-  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Stop', exact: true }));
+  expect(view.onStop).toHaveBeenCalledOnce();
+  await view.rerender({ phase: 'sending' });
+  expect(screen.getByRole('button', { name: 'Stop', exact: true })).toBeTruthy();
   await view.rerender({ phase: 'idle' });
   const input = screen.getByRole('textbox', { name: 'Message' });
   await fireEvent.keyDown(input, { key: 'Enter', isComposing: true });

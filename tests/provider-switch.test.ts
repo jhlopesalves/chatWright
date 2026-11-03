@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/svelt
 import userEvent from '@testing-library/user-event';
 import App from '../src/App.svelte';
 import { api } from '../src/lib/api';
+import { listen } from '@tauri-apps/api/event';
 import { historyPage } from './history-fixture';
 import {
   webConversation,
@@ -27,6 +28,9 @@ vi.mock('../src/lib/api', () => ({
       'messagePage',
       'updateConversation',
       'refreshModels',
+      'send',
+      'stop',
+      'generationResult',
     ].map((name) => [name, vi.fn()]),
   ),
   errorText: (error: unknown) => String(error),
@@ -108,4 +112,72 @@ test('unsent conversations change provider locally without confirmation or persi
   expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
   expect(api.updateConversation).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: /^Choose model: GPT-6.1 Sol/ })).toBeTruthy();
+});
+
+test('conversation route stays immutable through preflight and finalisation, then becomes editable', async () => {
+  const user = userEvent.setup();
+  let accept!: (result: Awaited<ReturnType<typeof api.send>>) => void;
+  vi.mocked(api.send).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+  );
+  const other = { ...conversation, id: 'other', title: 'Unrelated chat' };
+  vi.mocked(api.conversations).mockResolvedValue([conversation, other]);
+  render(App);
+  await user.click(await screen.findByRole('button', { name: conversation.title, exact: true }));
+  await user.type(screen.getByRole('textbox', { name: 'Message' }), 'question');
+  await user.click(screen.getByRole('button', { name: 'Send', exact: true }));
+  await waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+  const picker = () => screen.getByRole('button', { name: /^Choose model:/ });
+  expect(picker()).toHaveProperty('disabled', true);
+  await user.click(picker());
+  expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: other.title, exact: true }));
+  expect(picker()).toHaveProperty('disabled', false);
+  await user.click(picker());
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Choose a model' })).getByRole('button', {
+      name: /Second router model/,
+    }),
+  );
+  expect(api.updateConversation).toHaveBeenCalledWith(
+    other.id,
+    expect.objectContaining({ modelId: sameProviderModel.id }),
+  );
+  await user.click(screen.getByRole('button', { name: conversation.title, exact: true }));
+  const assistant = {
+    ...webMessage,
+    id: 'active-response',
+    role: 'assistant' as const,
+    status: 'partial' as const,
+  };
+  accept({ user: webMessage, assistant });
+  await screen.findByText('Generating…');
+  let finish!: (result: Awaited<ReturnType<typeof api.generationResult>>) => void;
+  vi.mocked(api.generationResult).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const callback = vi.mocked(listen).mock.calls[0][1];
+  const event = callback({
+    event: 'chat-stream',
+    id: 1,
+    payload: {
+      conversationId: conversation.id,
+      messageId: assistant.id,
+      done: true,
+      delta: '',
+      error: null,
+    },
+  });
+  await screen.findByText('Saving response…');
+  expect(picker()).toHaveProperty('disabled', true);
+  finish({ conversation, message: { ...assistant, status: 'complete', content: 'answer' } });
+  await event;
+  await waitFor(() => expect(picker()).toHaveProperty('disabled', false));
 });

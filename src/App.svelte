@@ -36,7 +36,11 @@
   import MessageTimeline from './components/MessageTimeline.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import Icon from './components/Icon.svelte';
-  import { createGenerationController, type SendPhase } from './lib/generation';
+  import {
+    createGenerationController,
+    isCancellationError,
+    type SendPhase,
+  } from './lib/generation';
   import { DraftStore } from './lib/drafts';
   import { modeCompatibilityError } from './lib/request-modes';
   import { supportsWeb, webCompatibilityError } from './lib/web';
@@ -121,7 +125,12 @@
       void tick().then(() => monthlyUsage.refresh());
     },
   );
-  const session = createConversationSession(generation.streams, generation.deleted);
+  const session = createConversationSession(
+    generation.streams,
+    generation.deleted,
+    api,
+    generation.cancelAndWait,
+  );
   $: conversations = $session.conversations;
   $: pendingConversations = $session.pending;
   $: selectedConversationId = $session.selectedId;
@@ -176,7 +185,11 @@
     session.reconcile(result);
     if (selectedConversationId === event.conversationId) {
       currentWebStatus = null;
-      if (event.error) setComposerError(event.error, event.conversationId);
+      if (
+        event.error &&
+        !(generation.wasStopped(event.conversationId) && isCancellationError(event.error))
+      )
+        setComposerError(event.error, event.conversationId);
     }
   }
 
@@ -386,6 +399,11 @@
     )
       return;
     try {
+      await Promise.all(
+        allConversations
+          .filter((chat) => chat.assistantId === assistant.id)
+          .map((chat) => generation.cancelAndWait(chat.id)),
+      );
       if (withConversations) await api.deleteAssistantWithConversations(assistant.id);
       else await api.deleteAssistant(assistant.id);
       const removedIds = session.assistantRemoved(assistant.id, withConversations);
@@ -445,6 +463,8 @@
   }
   async function patchConversation(id: string, patch: ConversationPatch) {
     try {
+      const changesRoute = patch.providerId !== undefined || patch.modelId !== undefined;
+      if (changesRoute && isSending(id)) return;
       const previous = allConversations.find((chat) => chat.id === id);
       if (
         previous &&
@@ -479,6 +499,8 @@
           ),
         };
       }
+      // Consent/history lookup can yield while a send starts in this conversation.
+      if (changesRoute && isSending(id)) return;
       const updated = await session.patch(id, patch);
       if (!updated.assistantId) quickRoute = [updated.providerId, updated.modelId];
     } catch (e) {
@@ -793,7 +815,7 @@
     const id = selectedConversationId;
     if (!id) return;
     try {
-      await api.stop(id);
+      await generation.stop(id);
     } catch (e) {
       setComposerError(errorText(e), id);
     }
@@ -943,6 +965,7 @@
               <ModelPicker
                 bind:this={picker}
                 {models}
+                disabled={currentSending}
                 {requiredInput}
                 webMode={currentConversation.webMode ?? 'off'}
                 providerId={currentConversation.providerId}

@@ -2,13 +2,12 @@
 
 use crate::{
     attachments,
-    db::{self, AppResult, Assistant, Conversation, ConversationPatch, Message, Model},
+    db::{self, AppResult, Assistant, Conversation, Message, Model},
     generation::{RequestMode, RequestPolicy, Reservation},
     providers::{self, openai, openrouter, shared::StreamEvent},
     state::AppState,
     web,
 };
-use serde::Serialize;
 use tauri::{Emitter, State};
 
 fn checked_modes(modes: Vec<RequestMode>) -> AppResult<Vec<RequestMode>> {
@@ -167,40 +166,58 @@ fn prepare_request(
 #[tauri::command]
 pub(crate) async fn start_chat(
     state: State<'_, AppState>,
+    preparation_id: String,
     input: db::StartChatInput,
     content: String,
     attachment_ids: Option<Vec<String>>,
     request_modes: Option<Vec<RequestMode>>,
 ) -> AppResult<db::StartedChat> {
     let state = state.inner().clone();
+    let reservation = pending_reservation(&state, &preparation_id, input.assistant_id.as_deref())?;
     tauri::async_runtime::spawn_blocking(move || {
-        start_prepared(&state, input, content, attachment_ids, request_modes)
+        start_prepared(
+            &state,
+            reservation,
+            input,
+            content,
+            attachment_ids,
+            request_modes,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+fn pending_reservation(
+    state: &AppState,
+    id: &str,
+    assistant: Option<&str>,
+) -> AppResult<Reservation> {
+    if id
+        .strip_prefix("pending:")
+        .and_then(|value| uuid::Uuid::parse_str(value).ok())
+        .is_none()
+    {
+        return Err("Invalid pending preparation identity".into());
+    }
+    Reservation::new(&state.generations, id, assistant)
+}
+
 fn start_prepared(
     state: &AppState,
+    reservation: Reservation,
     input: db::StartChatInput,
     content: String,
     attachment_ids: Option<Vec<String>>,
     request_modes: Option<Vec<RequestMode>>,
 ) -> AppResult<db::StartedChat> {
-    // A pending start has no persisted conversation yet, but assistant deletion
-    // must still cancel/wait for its preparation and first-message transaction.
-    let reservation = Reservation::new(
-        &state.generations,
-        &db::new_id(),
-        input.assistant_id.as_deref(),
-    )?;
+    reservation.check_cancelled()?;
     db::setting(&state.db, &format!("{}_api_key", input.provider_id))?
         .filter(|key| !key.is_empty())
         .ok_or_else(|| format!("Add a {} API key in Settings first", input.provider_id))?;
-    let ordinary = input.assistant_id.is_none();
     let ids = attachment_ids.unwrap_or_default();
     let preview = Conversation {
-        id: "pending".into(),
+        id: reservation.id().into(),
         assistant_id: input.assistant_id.clone(),
         title: "New conversation".into(),
         folder_id: input.folder_id.clone(),
@@ -224,7 +241,7 @@ fn start_prepared(
     let personal = db::setting(&state.db, "personal_instructions")?.unwrap_or_default();
     let modes = checked_modes(request_modes.unwrap_or_default())?;
     let mut history = vec![db::draft_message(
-        "pending",
+        &preview.id,
         content.trim(),
         staged_inputs(state, &ids)?,
     )];
@@ -237,18 +254,19 @@ fn start_prepared(
         assistant.as_ref(),
         &personal,
     )?;
+    #[cfg(test)]
+    preparation_barrier();
     reservation.check_cancelled()?;
-    let started = db::start_chat_with_request(&state.db, input, &content, &ids, &modes)?;
-    if ordinary {
-        db::set_setting(
-            &state.db,
-            "quick_chat_route",
-            &format!(
-                "{}\n{}",
-                started.conversation.provider_id, started.conversation.model_id
-            ),
-        )?;
+    let started = db::start_chat_with_request(&state.db, input, &content, &ids, &modes, || {
+        reservation.check_cancelled()
+    })?;
+    // Cancellation can arrive during the bounded SQLite transaction. A pending
+    // start has not been acknowledged or promoted yet, so remove it before release.
+    if let Err(error) = reservation.check_cancelled() {
+        db::delete_conversation(&state.db, &started.conversation.id)?;
+        return Err(error);
     }
+    db::remember_quick_route(&state.db, &started.conversation);
     Ok(started)
 }
 
@@ -262,12 +280,7 @@ pub(crate) fn quick_chat_route(state: State<'_, AppState>) -> AppResult<Option<(
     )
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SendResult {
-    user: Option<Message>,
-    assistant: Message,
-}
+pub(crate) type SendResult = db::AcceptedTurn;
 
 #[tauri::command]
 // Tauri maps named IPC arguments at this boundary; state and app are injected.
@@ -283,12 +296,14 @@ pub(crate) async fn send_chat(
     activity_surface_id: Option<String>,
 ) -> AppResult<SendResult> {
     let state = state.inner().clone();
+    let reservation = conversation_reservation(&state, &conversation_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        send_prepared(
+        send_reserved(
             move |event| {
                 let _ = app.emit("chat-stream", event);
             },
             &state,
+            reservation,
             conversation_id,
             content,
             retry,
@@ -301,6 +316,12 @@ pub(crate) async fn send_chat(
     .map_err(|e| e.to_string())?
 }
 
+fn conversation_reservation(state: &AppState, id: &str) -> AppResult<Reservation> {
+    let initial = db::get_conversation(&state.db, id)?;
+    Reservation::new(&state.generations, id, initial.assistant_id.as_deref())
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn send_prepared(
     emit: impl Fn(StreamEvent) + Send + Sync + 'static,
@@ -312,12 +333,33 @@ fn send_prepared(
     request_modes: Option<Vec<RequestMode>>,
     activity_surface_id: Option<String>,
 ) -> AppResult<SendResult> {
-    let initial = db::get_conversation(&state.db, &conversation_id)?;
-    let reservation = Reservation::new(
-        &state.generations,
-        &conversation_id,
-        initial.assistant_id.as_deref(),
-    )?;
+    let reservation = conversation_reservation(state, &conversation_id)?;
+    send_reserved(
+        emit,
+        state,
+        reservation,
+        conversation_id,
+        content,
+        retry,
+        attachment_ids,
+        request_modes,
+        activity_surface_id,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_reserved(
+    emit: impl Fn(StreamEvent) + Send + Sync + 'static,
+    state: &AppState,
+    reservation: Reservation,
+    conversation_id: String,
+    content: String,
+    retry: bool,
+    attachment_ids: Option<Vec<String>>,
+    request_modes: Option<Vec<RequestMode>>,
+    activity_surface_id: Option<String>,
+) -> AppResult<SendResult> {
+    reservation.check_cancelled()?;
     // Deletion may have completed between the initial identity lookup and the
     // reservation. Reload under reservation rather than using a stale snapshot.
     let conversation = db::get_conversation(&state.db, &conversation_id)?;
@@ -394,54 +436,24 @@ fn send_prepared(
             .request_modes,
     );
     let tools = state.tools.select(&policy.tools())?;
+    #[cfg(test)]
+    preparation_barrier();
     reservation.activate()?;
-    let user = if retry {
-        None
-    } else {
-        Some(db::insert_user_request(
-            &state.db,
-            &conversation_id,
-            content.trim(),
-            &ids,
-            &modes,
-            study_response,
-        )?)
-    };
-    if is_first_user_message && conversation.title == "New conversation" {
-        let title = if content.trim().is_empty() {
-            "Attached files".into()
-        } else {
-            content
-                .trim()
-                .chars()
-                .take(56)
-                .collect::<String>()
-                .replace('\n', " ")
-        };
-        db::update_conversation(
-            &state.db,
-            &conversation_id,
-            ConversationPatch {
-                title: Some(title),
-                folder_id: None,
-                pinned: None,
-                archived: None,
-                provider_id: None,
-                model_id: None,
-                generation_settings: None,
-                web_mode: None,
-            },
-        )?;
-    }
-    let placeholder = db::insert_message(
+    let accepted = db::accept_generation_turn(
         &state.db,
-        &conversation_id,
-        "assistant",
-        "",
-        "partial",
-        Some(&conversation.provider_id),
-        Some(&conversation.model_id),
+        &conversation,
+        (!retry).then_some(db::NewUserTurn {
+            content: &content,
+            attachment_ids: &ids,
+            modes: &modes,
+            study_response,
+        }),
+        || reservation.check_cancelled(),
     )?;
+    let db::AcceptedTurn {
+        user,
+        assistant: placeholder,
+    } = accepted;
     let rx = reservation.cancel.clone();
     let database = state.db.clone();
     let client = state.client.clone();
@@ -587,6 +599,19 @@ pub(crate) fn stop_chat(state: State<'_, AppState>, conversation_id: String) -> 
 }
 
 #[cfg(test)]
+thread_local! {
+    static PREPARATION_BARRIER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+fn preparation_barrier() {
+    PREPARATION_BARRIER.with(|hook| {
+        if let Some(block) = hook.borrow_mut().take() {
+            block();
+        }
+    });
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::generation::Generations;
@@ -603,6 +628,359 @@ mod tests {
         };
         db::set_setting(&state.db, "openai_api_key", "offline-fixture").unwrap();
         (state, root)
+    }
+
+    fn pending_input() -> db::StartChatInput {
+        db::StartChatInput {
+            assistant_id: None,
+            folder_id: None,
+            provider_id: "openai".into(),
+            model_id: "gpt-6.1-sol".into(),
+            generation_settings: serde_json::json!({}),
+            web_mode: "off".into(),
+        }
+    }
+
+    /// Install on the worker thread only; unrelated tests and sends cannot see it.
+    fn block_preparation(
+        ready: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    ) {
+        PREPARATION_BARRIER.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                ready.send(()).unwrap();
+                release.recv().unwrap();
+            }))
+        });
+    }
+
+    #[test]
+    fn generation_cancellation_during_persisted_preparation_leaves_no_turn_and_allows_resend() {
+        let (state, root) = lifecycle_state();
+        let chat =
+            db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
+        let worker_state = state.clone();
+        let id = chat.id.clone();
+        let (ready, prepared) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            block_preparation(ready, blocked);
+            send_prepared(
+                |_| panic!("cancelled preparation emitted provider events"),
+                &worker_state,
+                id,
+                "question".into(),
+                false,
+                None,
+                None,
+                None,
+            )
+        });
+        prepared.recv().unwrap();
+        assert!(super::super::conversations::branch_prepared(
+            &state,
+            &chat.id,
+            "branch-point",
+            None
+        )
+        .err()
+        .unwrap()
+        .contains("already generating"));
+        state.generations.lock().unwrap().stop(&chat.id);
+        release.send(()).unwrap();
+        assert_eq!(worker.join().unwrap().err().as_deref(), Some("Cancelled"));
+        assert!(db::list_messages(&state.db, &chat.id).unwrap().is_empty());
+        assert!(Reservation::new(&state.generations, &chat.id, None).is_ok());
+        // A normal resend reaches acceptance; force its final insert to fail so
+        // this test never dispatches a real provider request.
+        db::with_db(&state.db, |c| c.execute_batch("CREATE TRIGGER reject_placeholder BEFORE INSERT ON messages WHEN NEW.role='assistant' BEGIN SELECT RAISE(ABORT, 'resend reached acceptance'); END;")).unwrap();
+        assert!(send_prepared(
+            |_| panic!("offline test"),
+            &state,
+            chat.id,
+            "again".into(),
+            false,
+            None,
+            None,
+            None
+        )
+        .err()
+        .unwrap()
+        .contains("resend reached acceptance"));
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pending_preparation_stop_uses_frontend_identity_and_allows_another_start() {
+        let (state, root) = lifecycle_state();
+        let id = format!("pending:{}", db::new_id());
+        let worker_state = state.clone();
+        let worker_id = id.clone();
+        let (ready, prepared) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let reservation = pending_reservation(&worker_state, &worker_id, None).unwrap();
+            block_preparation(ready, blocked);
+            start_prepared(
+                &worker_state,
+                reservation,
+                pending_input(),
+                "question".into(),
+                None,
+                None,
+            )
+        });
+        prepared.recv().unwrap();
+        state.generations.lock().unwrap().stop(&id);
+        release.send(()).unwrap();
+        assert_eq!(worker.join().unwrap().err().as_deref(), Some("Cancelled"));
+        assert!(db::list_conversations(&state.db).unwrap().is_empty());
+        let next = pending_reservation(&state, &id, None).unwrap();
+        let started =
+            start_prepared(&state, next, pending_input(), "again".into(), None, None).unwrap();
+        assert_ne!(started.conversation.id, id);
+        assert!(!started.conversation.id.starts_with("pending:"));
+        assert!(pending_reservation(&state, &started.conversation.id, None).is_err());
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pending_preparation_discard_waits_for_cancellation_without_persisting_a_conversation()
+    {
+        let (state, root) = lifecycle_state();
+        let id = format!("pending:{}", db::new_id());
+        let worker_id = id.clone();
+        let worker_state = state.clone();
+        let (ready, prepared) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let reservation = pending_reservation(&worker_state, &worker_id, None).unwrap();
+            block_preparation(ready, blocked);
+            start_prepared(
+                &worker_state,
+                reservation,
+                pending_input(),
+                "question".into(),
+                None,
+                None,
+            )
+        });
+        prepared.recv().unwrap();
+        let mut discard = Box::pin(crate::generation::delete_after_cancellation(
+            &state,
+            std::slice::from_ref(&id),
+            || db::delete_conversation(&state.db, &id),
+        ));
+        assert!(futures_util::poll!(discard.as_mut()).is_pending());
+        assert!(pending_reservation(&state, &id, None).is_err());
+        release.send(()).unwrap();
+        discard.await.unwrap();
+        assert_eq!(worker.join().unwrap().err().as_deref(), Some("Cancelled"));
+        assert!(db::list_conversations(&state.db).unwrap().is_empty());
+        assert!(pending_reservation(&state, &id, None).is_ok());
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn generation_cancellation_then_delete_waits_for_preparation_and_releases_reservation() {
+        let (state, root) = lifecycle_state();
+        let chat =
+            db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
+        let worker_state = state.clone();
+        let id = chat.id.clone();
+        let (ready, prepared) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            block_preparation(ready, blocked);
+            send_prepared(
+                |_| panic!("deleted preparation emitted provider events"),
+                &worker_state,
+                id,
+                "question".into(),
+                false,
+                None,
+                None,
+                None,
+            )
+        });
+        prepared.recv().unwrap();
+        state.generations.lock().unwrap().stop(&chat.id);
+        let mut deletion = Box::pin(crate::generation::delete_after_cancellation(
+            &state,
+            std::slice::from_ref(&chat.id),
+            || db::delete_conversation(&state.db, &chat.id),
+        ));
+        assert!(futures_util::poll!(deletion.as_mut()).is_pending());
+        release.send(()).unwrap();
+        deletion.await.unwrap();
+        assert_eq!(worker.join().unwrap().err().as_deref(), Some("Cancelled"));
+        assert!(db::list_conversations(&state.db).unwrap().is_empty());
+        assert!(Reservation::new(&state.generations, &chat.id, None).is_ok());
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn assistant_deletion_cancels_pending_preparation_with_both_chat_policies() {
+        for remove_chats in [false, true] {
+            let (state, root) = lifecycle_state();
+            let assistant = db::save_assistant(
+                &state.db,
+                db::AssistantInput {
+                    id: None,
+                    name: "Tutor".into(),
+                    description: String::new(),
+                    avatar: String::new(),
+                    instructions: String::new(),
+                    provider_id: "openai".into(),
+                    model_id: "gpt-6.1-sol".into(),
+                    generation_settings: serde_json::json!({}),
+                },
+            )
+            .unwrap();
+            let saved = db::create_conversation(&state.db, Some(&assistant.id), None).unwrap();
+            let mut input = pending_input();
+            input.assistant_id = Some(assistant.id.clone());
+            let id = format!("pending:{}", db::new_id());
+            let worker_state = state.clone();
+            let worker_id = id.clone();
+            let (ready, prepared) = std::sync::mpsc::channel();
+            let (release, blocked) = std::sync::mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                let reservation =
+                    pending_reservation(&worker_state, &worker_id, input.assistant_id.as_deref())
+                        .unwrap();
+                block_preparation(ready, blocked);
+                start_prepared(
+                    &worker_state,
+                    reservation,
+                    input,
+                    "question".into(),
+                    None,
+                    None,
+                )
+            });
+            prepared.recv().unwrap();
+            let mut deletion = Box::pin(crate::generation::delete_assistant_after_cancellation(
+                &state,
+                &assistant.id,
+                || {
+                    if remove_chats {
+                        db::delete_assistant_with_conversations(&state.db, &assistant.id)
+                    } else {
+                        db::delete_assistant(&state.db, &assistant.id)
+                    }
+                },
+            ));
+            assert!(futures_util::poll!(deletion.as_mut()).is_pending());
+            assert!(pending_reservation(
+                &state,
+                &format!("pending:{}", db::new_id()),
+                Some(&assistant.id)
+            )
+            .is_err());
+            release.send(()).unwrap();
+            deletion.await.unwrap();
+            assert_eq!(worker.join().unwrap().err().as_deref(), Some("Cancelled"));
+            let chats = db::list_conversations(&state.db).unwrap();
+            if remove_chats {
+                assert!(chats.is_empty());
+            } else {
+                assert_eq!(chats.len(), 1);
+                assert_eq!(chats[0].id, saved.id);
+                assert!(chats[0].assistant_id.is_none());
+            }
+            assert!(pending_reservation(&state, &id, None).is_ok());
+            drop(state);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn turn_acceptance_rolls_back_user_metadata_attachments_and_title_if_placeholder_fails() {
+        let (mut state, root) = lifecycle_state();
+        state.tools = Arc::new(crate::surface_tools::registry(state.db.clone()).unwrap());
+        let chat =
+            db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
+        let id = state.attachments.begin("notes.txt".into(), 5).unwrap();
+        state.attachments.append(&id, b"exact").unwrap();
+        state.attachments.finish(&state.db, &id).unwrap();
+        db::with_db(&state.db, |c| c.execute_batch(
+            "CREATE TRIGGER reject_placeholder BEFORE INSERT ON messages WHEN NEW.role='assistant' BEGIN SELECT RAISE(ABORT, 'fixture placeholder failure'); END;"
+        )).unwrap();
+        let result = send_prepared(
+            |_| panic!("failed acceptance must not execute a provider"),
+            &state,
+            chat.id.clone(),
+            "First question".into(),
+            false,
+            Some(vec![id.clone()]),
+            Some(vec![RequestMode::Visual]),
+            None,
+        );
+        assert!(result
+            .err()
+            .unwrap()
+            .contains("fixture placeholder failure"));
+        assert!(db::list_messages(&state.db, &chat.id).unwrap().is_empty());
+        assert_eq!(
+            db::get_conversation(&state.db, &chat.id).unwrap().title,
+            chat.title
+        );
+        assert!(attachments::get(&state.db, &id).unwrap().staged);
+        assert_eq!(
+            db::get_conversation(&state.db, &chat.id)
+                .unwrap()
+                .updated_at,
+            chat.updated_at
+        );
+        db::with_db(&state.db, |c| {
+            for table in ["message_request_modes", "message_attachments"] {
+                assert_eq!(
+                    c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                        .get::<_, i64>(0))?,
+                    0
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert!(Reservation::new(&state.generations, &chat.id, None).is_ok());
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn route_preference_failure_does_not_misreport_pending_creation() {
+        let (state, root) = lifecycle_state();
+        db::with_db(&state.db, |c| c.execute_batch(
+            "CREATE TRIGGER reject_route BEFORE INSERT ON settings WHEN NEW.key='quick_chat_route' BEGIN SELECT RAISE(ABORT, 'fixture route failure'); END;"
+        )).unwrap();
+        let result = start_prepared(
+            &state,
+            pending_reservation(&state, &format!("pending:{}", db::new_id()), None).unwrap(),
+            db::StartChatInput {
+                assistant_id: None,
+                folder_id: None,
+                provider_id: "openai".into(),
+                model_id: "gpt-6.1-sol".into(),
+                generation_settings: serde_json::json!({}),
+                web_mode: "off".into(),
+            },
+            "question".into(),
+            None,
+            None,
+        );
+        assert!(
+            result.is_ok(),
+            "a derived preference must not reject a saved conversation"
+        );
+        assert_eq!(db::list_conversations(&state.db).unwrap().len(), 1);
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -686,6 +1064,7 @@ mod tests {
         };
         assert!(start_prepared(
             &state,
+            pending_reservation(&state, &format!("pending:{}", db::new_id()), None).unwrap(),
             input,
             "question".into(),
             Some(vec!["missing".into()]),
@@ -702,7 +1081,15 @@ mod tests {
             generation_settings: serde_json::json!({}),
             web_mode: "off".into(),
         };
-        assert!(start_prepared(&state, input, "question".into(), None, None).is_ok());
+        assert!(start_prepared(
+            &state,
+            pending_reservation(&state, &format!("pending:{}", db::new_id()), None).unwrap(),
+            input,
+            "question".into(),
+            None,
+            None
+        )
+        .is_ok());
         drop(state);
         std::fs::remove_dir_all(root).unwrap();
     }

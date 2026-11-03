@@ -501,11 +501,13 @@ test('Stop follows the selected conversation stream and completion restores Send
   await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Explain variance');
   await user.click(screen.getByRole('button', { name: 'Send', exact: true }));
   expect(await screen.findByRole('button', { name: 'Stop', exact: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Choose model:/ })).toHaveProperty('disabled', true);
   expect(screen.queryByRole('button', { name: 'Retry response' })).toBeNull();
 
   storedHistory.mockImplementation(async (id) => (id === existing.id ? [sentUser, partial] : []));
   await user.click(screen.getByRole('button', { name: /^Other chat/ }));
   expect(await screen.findByRole('button', { name: 'Send', exact: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Choose model:/ })).toHaveProperty('disabled', false);
   await user.click(screen.getByRole('button', { name: /^Existing chat/ }));
   await user.click(await screen.findByRole('button', { name: 'Stop', exact: true }));
   expect(api.stop).toHaveBeenCalledExactlyOnceWith(existing.id);
@@ -530,6 +532,8 @@ test('Stop follows the selected conversation stream and completion restores Send
   });
   expect(await screen.findByRole('button', { name: 'Send', exact: true })).toBeTruthy();
   expect(await screen.findByRole('button', { name: 'Retry response' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Choose model:/ })).toHaveProperty('disabled', false);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('desktop renders only the sidebar collapse control, restores its header opener and preserves Ctrl/Cmd+B', async () => {

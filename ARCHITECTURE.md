@@ -9,15 +9,37 @@ attachment integrity checks, context calculation and provider request constructi
 run outside it, on a blocking worker. Duplicate sends, retries and branching cannot
 pass an existing reservation for the same conversation.
 
+An unsaved workspace has a frontend-generated `pending:<uuid>` identity. Send
+passes it as `start_chat.preparation_id`; the backend validates and reserves that
+same identity before queueing preparation. It is never a SQLite conversation key.
+The first-conversation transaction allocates an independent persisted ID, and
+promotion from the pending workspace to that ID is explicit. Existing sends also
+reserve their conversation before queueing preparation.
+
 Preparation validates the complete request before inserting a new user message or
 assistant placeholder. An error drops the reservation. A successful preparation
 transitions from Preparing to Active under a short lock; the async provider worker
-then owns the guard until final persistence. Stop signals either phase. Preparation
-observes cancellation after history loading and before persistence/activation;
-the orchestrator and adapters check cancellation again before provider execution.
-Blocking file operations finish at their bounded boundary rather than being
-forcibly interrupted. Guard destruction releases the reservation and notifies
-waiters on errors, cancellation and unwinding.
+then owns the guard until final persistence. Stop is available during attachment
+preparation, backend preflight and generation. Ingestion cancellation is local and
+checked after each bounded upload and before dispatch. Backend Stop addresses the
+pending preparation ID or the persisted conversation ID as appropriate. Cancellation
+is checked after history loading, before activation, after acquiring the acceptance
+transaction lock and before commit; the orchestrator and adapters check again before
+provider execution. Cancelled preparation leaves no accepted turn or new conversation.
+Blocking operations finish at their bounded boundary rather than being forcibly
+interrupted. Guard destruction releases reservations and notifies waiters on errors,
+cancellation and unwinding. Cancelled preparation preserves the draft and returns to
+idle after cleanup; ordinary cancellation is not an application error. Generation
+cancellation retains its saved turn, partial response and accountable usage.
+
+Pending discard marks the workspace before cancelling and awaiting its logical send,
+including staging cleanup and any outstanding start acknowledgement. A cancelled or
+discarded start cannot promote or continue into provider execution. If first-message
+acceptance won the cancellation race, its saved conversation is deleted before discard
+can complete. Cleanup failure is reported rather than silently acknowledging discard.
+The session independently rejects stale promotion, and a discard confirmation that
+arrives after promotion resolves to the persisted conversation. Deleted-conversation
+acknowledgements and stream events cannot restore the removed workspace.
 
 Conversation deletion marks the identity, cancels any reservation, waits without
 holding the mutex, then deletes. Assistant deletion marks the assistant identity
@@ -27,6 +49,28 @@ removing the assistant; preserving chats then detaches them as ordinary chats.
 Deletion markers use guards and reference counts so overlapping or abandoned
 commands do not strand an identity. No SQLite or filesystem work runs under the
 coordination mutex, including branch copying and assistant-chat enumeration.
+
+Accepted turns in existing conversations are one SQLite transaction: user message,
+attachment links and staged flags, request modes/Study-response state, first-message
+title where appropriate, and assistant partial placeholder either all commit or all
+roll back. The authoritative rows are returned from that transaction. Retry inserts
+only a new assistant placeholder against the saved user turn. Provider execution
+begins after commit and is never part of the acceptance transaction. First-chat
+creation likewise commits its conversation, first user message and metadata together.
+
+Conversation patches validate supplied values and update only supplied columns;
+they never write unrelated fields from a stale whole-row snapshot. Omitted folder
+assignment is preserved, while explicit null removes it. `quick_chat_route` is
+best-effort convenience state after an ordinary chat creation or patch. Failure to
+remember it cannot change the acknowledgement of an authoritative conversation
+mutation that has already committed.
+
+The current conversation's provider/model picker is unavailable throughout attachment
+preparation, sending, generation and finalisation, including its keyboard entry point.
+Route patch dispatch rechecks that conversation's phase after any asynchronous consent
+or history lookup. Other conversations remain independently editable, and the picker
+becomes available again after completion or cancellation. Harmless conversation actions
+retain their existing availability.
 
 ## History and provider boundaries
 

@@ -19,6 +19,19 @@ pub fn set_setting(db: &Db, key: &str, value: &str) -> AppResult<()> {
     })
 }
 
+/// Convenience state must never change acknowledgement of a saved conversation.
+pub fn remember_quick_route(db: &Db, conversation: &super::Conversation) {
+    if conversation.assistant_id.is_none() {
+        if let Err(error) = set_setting(
+            db,
+            "quick_chat_route",
+            &format!("{}\n{}", conversation.provider_id, conversation.model_id),
+        ) {
+            eprintln!("Could not remember quick chat route: {error}");
+        }
+    }
+}
+
 /// One Settings Save: validate first, then persist all SQLite preferences and
 /// supplied credentials in one transaction. None leaves a credential unchanged;
 /// an explicitly empty credential clears it.
