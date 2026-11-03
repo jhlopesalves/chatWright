@@ -43,9 +43,6 @@ pub(crate) fn save_settings(
     openrouter_search_engine: Option<String>,
     max_web_tool_calls: Option<i64>,
 ) -> AppResult<Settings> {
-    if monthly_budget.is_some_and(|v| !v.is_finite() || v < 0.0) {
-        return Err("Monthly budget must be a non-negative number".into());
-    }
     let mut web = db::web_settings(&state.db)?;
     if let Some(engine) = openrouter_search_engine {
         web.openrouter_search_engine = engine;
@@ -53,19 +50,13 @@ pub(crate) fn save_settings(
     if let Some(limit) = max_web_tool_calls {
         web.max_tool_calls = limit;
     }
-    web.validate()?;
-    db::set_setting(&state.db, "personal_instructions", &personal_instructions)?;
-    db::set_setting(
+    db::save_settings(
         &state.db,
-        "monthly_budget",
-        &monthly_budget.map(|v| v.to_string()).unwrap_or_default(),
+        &personal_instructions,
+        monthly_budget,
+        openrouter_key.as_deref(),
+        openai_key.as_deref(),
+        &web,
     )?;
-    if let Some(key) = openrouter_key {
-        db::set_setting(&state.db, "openrouter_api_key", key.trim())?;
-    }
-    if let Some(key) = openai_key {
-        db::set_setting(&state.db, "openai_api_key", key.trim())?;
-    }
-    db::save_web_settings(&state.db, &web)?;
     get_settings(state)
 }

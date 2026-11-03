@@ -214,3 +214,7 @@ pub fn with_db<T>(db: &Db, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -
 #[cfg(test)]
 #[path = "tests/connection.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/migration_compatibility.rs"]
+mod migration_compatibility;

@@ -2,7 +2,7 @@
 
 use crate::{
     db::{self, AppResult, Conversation, ConversationPatch, Message},
-    generation::delete_after_cancellation,
+    generation::{delete_after_cancellation, Reservation},
     state::AppState,
 };
 use tauri::State;
@@ -45,13 +45,13 @@ pub(crate) fn branch_conversation(
     message_id: String,
     edited_content: Option<String>,
 ) -> AppResult<Conversation> {
-    // Same generation guard and lock order as send/deletion: the source snapshot
-    // cannot interleave with a newly registered generation or destructive delete.
-    let generations = state
-        .generations
-        .lock()
-        .map_err(|_| "Generation state failed")?;
-    generations.can_branch(&conversation_id)?;
+    let conversation = db::get_conversation(&state.db, &conversation_id)?;
+    let reservation = Reservation::new(
+        &state.generations,
+        &conversation_id,
+        conversation.assistant_id.as_deref(),
+    )?;
+    reservation.check_cancelled()?;
     match edited_content {
         Some(content) => {
             db::branch_with_edited_user_message(&state.db, &conversation_id, &message_id, &content)

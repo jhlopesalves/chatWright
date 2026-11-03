@@ -203,12 +203,11 @@ test('bridge validates active frame identity, run ID and bounded payload structu
   frame.remove();
 });
 
-test('panel edits all sources without execution until Run, Reset restores and URLs are revoked on run/destroy', async () => {
+test('opening and editing are inert; Run executes current source, Reset releases preview and requires Run', async () => {
   const user = userEvent.setup();
   const view = render(ArtifactPanel, { artifact: candidate, onClose: vi.fn() });
-  await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledOnce());
-  const iframe = screen.getByTitle('Artifact preview');
-  expect(iframe.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect(screen.queryByTitle('Artifact preview')).toBeNull();
   await user.click(screen.getByRole('tab', { name: 'Code', exact: true }));
   for (const label of ['HTML', 'CSS', 'JavaScript']) {
     await user.click(screen.getByRole('button', { name: label, exact: true }));
@@ -218,20 +217,22 @@ test('panel edits all sources without execution until Run, Reset restores and UR
       `edited ${label}`,
     );
   }
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Run', exact: true }));
+  const iframe = screen.getByTitle('Artifact preview');
+  expect(iframe.getAttribute('sandbox')).toBe('allow-scripts');
   expect(URL.createObjectURL).toHaveBeenCalledOnce();
   await user.click(screen.getByRole('button', { name: 'Run', exact: true }));
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:artifact-1');
-  expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
   expect(screen.getByTitle('Artifact preview')).not.toBe(iframe);
   await user.click(screen.getByRole('button', { name: 'Reset', exact: true }));
-  expect(screen.getByRole('textbox', { name: 'Artifact JavaScript source' })).toHaveProperty(
-    'value',
-    source.javascript,
-  );
+  expect(screen.queryByTitle('Artifact preview')).toBeNull();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:artifact-2');
   expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
   for (const [label, text] of [
     ['HTML', source.html],
     ['CSS', source.css],
+    ['JavaScript', source.javascript],
   ]) {
     await user.click(screen.getByRole('button', { name: label, exact: true }));
     expect(screen.getByRole('textbox', { name: `Artifact ${label} source` })).toHaveProperty(
@@ -239,8 +240,17 @@ test('panel edits all sources without execution until Run, Reset restores and UR
       text,
     );
   }
+  await user.click(screen.getByRole('button', { name: 'Run', exact: true }));
   view.unmount();
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:artifact-2');
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:artifact-3');
+});
+test('switching Artifact props releases previous preview and leaves the new source inert', async () => {
+  const view = render(ArtifactPanel, { artifact: candidate, onClose: vi.fn() });
+  await userEvent.click(screen.getByRole('button', { name: 'Run', exact: true }));
+  await view.rerender({ artifact: { id: 'other', source: { ...source, html: '<h1>Other</h1>' } } });
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:artifact-1');
+  expect(screen.queryByTitle('Artifact preview')).toBeNull();
+  expect(URL.createObjectURL).toHaveBeenCalledOnce();
 });
 test('console only accepts active iframe messages, caps retained entries, clears and clears on Run', async () => {
   const blobs: Blob[] = [];
@@ -252,6 +262,7 @@ test('console only accepts active iframe messages, caps retained entries, clears
   // the panel's UUID instead of introducing a second document construction path.
   vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000001');
   render(ArtifactPanel, { artifact: candidate, onClose: vi.fn() });
+  await userEvent.click(screen.getByRole('button', { name: 'Run', exact: true }));
   await waitFor(() => expect(blobs).toHaveLength(1));
   const frame = (screen.getByTitle('Artifact preview') as HTMLIFrameElement).contentWindow;
   const data = log('00000000-0000-4000-8000-000000000001');
@@ -279,6 +290,7 @@ test('construction failure is local and Run remains recoverable', async () => {
     throw new Error('Blob unavailable');
   });
   render(ArtifactPanel, { artifact: candidate, onClose: vi.fn() });
+  await userEvent.click(screen.getByRole('button', { name: 'Run', exact: true }));
   expect(await screen.findByRole('alert')).toHaveProperty(
     'textContent',
     expect.stringContaining('Blob unavailable'),

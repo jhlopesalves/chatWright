@@ -458,6 +458,8 @@ const fixtureModels: Model[] = [
     responsesCompatible: true,
   },
 ];
+if (query.get('privacy') === 'true')
+  fixtureModels.push({ ...webModel, id: 'second-router', name: 'Second router model' });
 const updates = {
   settings: async () => ({
     ...webSettings,

@@ -442,3 +442,70 @@ fn final_text_and_web_provenance_commit_atomically() {
     drop(database);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn generation_history_uses_four_queries_and_preserves_both_provider_request_bodies() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SELECTS: AtomicUsize = AtomicUsize::new(0);
+    fn count(event: rusqlite::trace::TraceEvent<'_>) {
+        if matches!(event, rusqlite::trace::TraceEvent::Stmt(_, sql) if sql.trim_start().starts_with("SELECT"))
+        {
+            SELECTS.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let database = memory_database();
+    let chat = fixture_chat(&database);
+    let reply = insert_message(
+        &database,
+        &chat.id,
+        "assistant",
+        "Exact answer",
+        "complete",
+        Some("openai"),
+        Some("gpt-6.1-sol"),
+    )
+    .unwrap();
+    finish_web(
+        &database,
+        &reply,
+        "complete",
+        &web_fixture("openai"),
+        None,
+        None,
+    )
+    .unwrap();
+    with_db(&database, |c| {
+        c.execute("UPDATE messages SET provider_state='[{\"type\":\"reasoning\",\"id\":\"r\",\"encrypted_content\":\"opaque\"}]',pricing_snapshot=?2 WHERE id=?1",params![reply.id, "large diagnostic".repeat(10000)])?;
+        c.execute("INSERT INTO message_tool_runs(id,message_id,call_id,tool_name,arguments_json,result_json,status,sequence,started_at) VALUES ('run',?1,'call','render_chart','{}','{}','complete',0,'t')",[&reply.id])?;
+        c.execute("INSERT INTO message_surfaces VALUES ('surface',?1,'chart',?2,0,'run','t')",params![reply.id,r#"{"type":"bar","title":"Exact data","series":[{"label":"N","valueFormat":"raw"}],"data":[{"x":"A","values":[1]}]}"#])?;
+        c.execute("INSERT INTO message_request_modes VALUES (?1,'visual',0)",[&reply.id])?;
+        Ok(())
+    }).unwrap();
+    let full = list_messages(&database, &chat.id).unwrap();
+    database.lock().unwrap().trace_v2(
+        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+        Some(count),
+    );
+    SELECTS.store(0, Ordering::SeqCst);
+    let lean = crate::db::generation_history(&database, &chat.id).unwrap();
+    assert_eq!(SELECTS.load(Ordering::SeqCst), 4);
+    assert!(lean[1].web.is_none());
+    assert!(lean[1].tool_runs.is_empty());
+    assert_eq!(lean[1].provider_state, full[1].provider_state);
+    assert_eq!(lean[1].request_modes, full[1].request_modes);
+    assert_eq!(
+        serde_json::to_value(&lean[1].surfaces).unwrap(),
+        serde_json::to_value(&full[1].surfaces).unwrap()
+    );
+    let mut direct = chat.clone();
+    direct.provider_id = "openai".into();
+    direct.model_id = "gpt-6.1-sol".into();
+    assert_eq!(
+        crate::providers::openai::build_request(&direct, None, "instructions", &full),
+        crate::providers::openai::build_request(&direct, None, "instructions", &lean)
+    );
+    assert_eq!(
+        crate::providers::openrouter::build_request(&chat, None, "instructions", &full, None),
+        crate::providers::openrouter::build_request(&chat, None, "instructions", &lean, None)
+    );
+}

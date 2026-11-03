@@ -37,10 +37,11 @@ pub use folders::{delete_folder, list_folders, save_folder, Folder};
 pub use messages::insert_user_message;
 pub use messages::insert_user_request;
 pub use messages::{
-    draft_message, finish_message, generation_result, insert_message, list_messages, message_page,
-    GenerationResult, HistoryInput, Message, MessageOutcome, MessagePage, MessagePageInput,
+    draft_message, finish_message, generation_history, generation_result, insert_message,
+    list_messages, message_page, GenerationResult, HistoryInput, Message, MessageOutcome,
+    MessagePage, MessagePageInput,
 };
 pub use models::{list_models, replace_models, Model};
 pub use search::{search_conversations, SearchResult};
-pub use settings::{save_web_settings, set_setting, setting, web_settings};
+pub use settings::{save_settings, set_setting, setting, web_settings};
 pub use usage::{usage, ModelUsage, UsageSummary};

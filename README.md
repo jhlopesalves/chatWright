@@ -76,7 +76,8 @@ The frontend invokes stable command names through `src/lib/api.ts`. Rust command
 handlers coordinate persistence, attachments and providers. The database module
 re-exports its existing interface; splitting its implementation does not change
 the schema or command payloads. Keep migration SQL unchanged when reorganising
-source.
+source. See [Architecture and persistence invariants](ARCHITECTURE.md) for
+reservation/cancellation, atomic Settings saves and migration compatibility.
 
 Generated files and local historical notes under `docs/` are ignored. This README
 is the repository's maintained entry point. Build outputs and packaged binaries
@@ -97,7 +98,10 @@ Never commit keys, databases, private attachments or signing material, even to a
 private repository.
 
 Changing providers can send earlier conversation content and attachments to the
-new provider on a subsequent turn. Retention follows that provider's API policy.
+new provider on a subsequent turn. Switching provider in a saved, non-empty
+conversation requires confirmation before the choice is saved. Empty/unsent
+conversations and model changes within one provider need no confirmation.
+Retention follows that provider's API policy.
 OpenAI Direct requests use `store: false`. Usage distinguishes provider-reported
 costs, local estimates and unknown amounts; it is not a billing statement.
 
@@ -148,8 +152,9 @@ and creates extraction persistence without changing attachment IDs/references.
 Migration **010** adds cascading `message_tool_runs` and an accounting-uncertainty
 flag. Migration **011** adds request-mode provenance and native response surfaces.
 Migration **012** admits native explainers while preserving all existing surface rows.
-Message hydration uses **nine SELECTs** per non-empty selection, including one
-ordered query each for tool runs, modes and surfaces. Branches copy their metadata
+UI message hydration uses **nine SELECTs** per non-empty selection, including one
+ordered query each for tool runs, modes and surfaces. Generation loads complete
+replay history with **four SELECTs**, omitting presentation-only diagnostics. Branches copy their metadata
 with new row IDs and retain non-billable history semantics.
 
 `AppState` owns the production `ToolRegistry` catalogue; each request receives
@@ -210,9 +215,11 @@ Images use the same preview, removal, limits and model compatibility checks as
 file selection. Ordinary text paste keeps its normal behaviour.
 
 A completed assistant message containing a fenced `html` or `htm` block offers
-**Open Artifact**. Preview, Code and Console share one responsive workspace. Code
-edits stay in memory; **Run** rebuilds the preview and clears its console, and
-**Reset** restores the assistant source without running it. Exactly one HTML
+**Open Artifact**. Preview, Code and Console share one responsive workspace.
+Opening or switching an Artifact loads its source without executing JavaScript.
+Code edits stay in memory; explicit **Run** executes the current editor contents,
+rebuilds the preview and clears its console. **Reset** releases the running preview
+and restores the assistant source; choose **Run** again to execute it. Exactly one HTML
 block can share the message's CSS/JavaScript fences. Multiple HTML blocks remain
 independent candidates. Closing or switching releases the preview Blob URL.
 
@@ -231,7 +238,8 @@ attributes become ordinary sandbox script handlers so they can carry that nonce.
 The Artifact CSP independently rejects external script sources, even with a
 nonce. Console messages require active-frame identity and run identity; values,
 message rate and retained history are bounded. This is a frontend preview, with
-no native command, filesystem or persistent workspace interface.
+no native command, filesystem or persistent workspace interface. This isolates
+authority; it does not provide hard CPU or memory resource isolation.
 
 Use a user message's **Edit** action to edit its text inline. Escape cancels;
 Ctrl/Cmd+Enter submits. Submission creates a branch with the exact earlier
@@ -264,6 +272,7 @@ their browser acceptance checks using an existing Playwright installation:
 
 ```sh
 PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/artifact-motion-qa.mjs
+PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/provider-switch-qa.mjs
 ```
 
 The harness measures actual CSS transition midpoints and retains start, middle

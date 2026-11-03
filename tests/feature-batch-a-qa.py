@@ -93,6 +93,8 @@ def main() -> None:
                 first_message = page.locator('.message.assistant').first
                 first_message.hover()
                 first_message.get_by_role('button', name='Open Artifact', exact=True).click()
+                expect(page.locator('iframe[title="Artifact preview"]')).to_have_count(0)
+                page.get_by_role('button', name='Run', exact=True).click()
                 panel = page.get_by_label('Artifact', exact=True)
                 preview = page.frame_locator('iframe[title="Artifact preview"]')
                 expect(preview.get_by_role('heading', name='Counter', exact=True)).to_be_visible()
@@ -133,16 +135,22 @@ def main() -> None:
                 page.get_by_role('button', name='Clear', exact=True).click()
                 expect(page.get_by_text('No console output.', exact=True)).to_be_visible()
                 page.get_by_role('button', name='Reset', exact=True).click()
+                expect(page.locator('iframe[title="Artifact preview"]')).to_have_count(0)
+                assert page.evaluate('window.__qaObjectUrls.size') == 0
                 page.get_by_role('button', name='Run', exact=True).click()
                 page.get_by_role('tab', name='Preview', exact=True).click()
                 expect(preview.get_by_role('heading', name='Counter', exact=True)).to_be_visible()
                 if width >= 1280:
                     page.locator('.message.assistant').last.hover()
                     page.locator('.message.assistant').last.get_by_role('button', name='Open Artifact', exact=True).click()
+                    expect(page.locator('iframe[title="Artifact preview"]')).to_have_count(0)
+                    page.get_by_role('button', name='Run', exact=True).click()
                     expect(preview.get_by_role('heading', name='Second Artifact')).to_be_visible()
                     assert page.evaluate('window.__qaObjectUrls.size') == 1
                     first_message.hover()
                     first_message.get_by_role('button', name='Open Artifact', exact=True).click()
+                    expect(page.locator('iframe[title="Artifact preview"]')).to_have_count(0)
+                    page.get_by_role('button', name='Run', exact=True).click()
                     expect(preview.get_by_role('heading', name='Counter', exact=True)).to_be_visible()
                 page.get_by_role('button', name='Close Artifact', exact=True).click()
                 assert page.evaluate('window.__qaObjectUrls.size') == 0
@@ -150,6 +158,8 @@ def main() -> None:
                 expect(first_message.get_by_role('button', name='Open Artifact', exact=True)).to_be_focused()
                 page.locator('.message.assistant').last.hover()
                 page.locator('.message.assistant').last.get_by_role('button', name='Open Artifact', exact=True).click()
+                expect(page.locator('iframe[title="Artifact preview"]')).to_have_count(0)
+                page.get_by_role('button', name='Run', exact=True).click()
                 expect(preview.get_by_role('heading', name='Second Artifact')).to_be_visible()
                 page.get_by_role('button', name='Close Artifact', exact=True).click()
 
@@ -221,6 +231,8 @@ def main() -> None:
         page.goto(f'{args.base_url}/tests/qa.html?count=2&batch=a')
         page.locator('.message.assistant').hover()
         page.get_by_role('button', name='Open Artifact', exact=True).click()
+        expect(page.locator('iframe[title="Artifact preview"]')).to_have_count(0)
+        page.get_by_role('button', name='Run', exact=True).click()
         page.get_by_role('tab', name='Code', exact=True).click()
         page.get_by_role('textbox', name='Artifact HTML source').fill('<h1>Security probes</h1><button id="inline" onclick="console.log(\'inline handler\', this.id); return false">Inline handler</button><script>window.__artifactParseProbe = true</script><img src="https://artifact-probe.invalid/image"><script src="https://artifact-probe.invalid/script"></script><iframe src="https://artifact-probe.invalid/frame"></iframe>')
         page.get_by_role('button', name='JavaScript', exact=True).click()

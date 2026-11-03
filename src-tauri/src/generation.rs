@@ -95,46 +95,187 @@ impl RequestPolicy {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Generations {
-    pub(crate) active: HashMap<String, (watch::Sender<bool>, watch::Receiver<bool>)>,
-    pub(crate) deleting: HashMap<String, usize>,
-    pub(crate) deleting_assistants: HashMap<String, usize>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Phase {
+    Preparing,
+    Active,
 }
 
+struct Entry {
+    cancel: watch::Sender<bool>,
+    done: watch::Receiver<bool>,
+    assistant_id: Option<String>,
+    phase: Phase,
+}
+
+#[derive(Default)]
+pub(crate) struct Generations {
+    active: HashMap<String, Entry>,
+    pub(crate) deleting: HashMap<String, usize>,
+    deleting_assistants: HashMap<String, usize>,
+}
+
+type Coordination = std::sync::Arc<std::sync::Mutex<Generations>>;
+
 impl Generations {
-    pub(crate) fn can_branch(&self, id: &str) -> AppResult<()> {
-        if self.active.contains_key(id) || self.deleting.contains_key(id) {
-            return Err("Wait for this conversation's response to finish before branching".into());
-        }
-        Ok(())
-    }
-    pub(crate) fn register(
+    fn reserve(
         &mut self,
         id: &str,
+        assistant_id: Option<&str>,
     ) -> AppResult<(watch::Receiver<bool>, watch::Sender<bool>)> {
         if self.deleting.contains_key(id) {
             return Err("Conversation is being deleted".into());
+        }
+        if assistant_id.is_some_and(|id| self.deleting_assistants.contains_key(id)) {
+            return Err("Assistant is being deleted".into());
         }
         if self.active.contains_key(id) {
             return Err("A response is already generating in this conversation".into());
         }
         let (cancel, receiver) = watch::channel(false);
         let (finished, done) = watch::channel(false);
-        self.active.insert(id.to_owned(), (cancel, done));
+        self.active.insert(
+            id.to_owned(),
+            Entry {
+                cancel,
+                done,
+                assistant_id: assistant_id.map(str::to_owned),
+                phase: Phase::Preparing,
+            },
+        );
         Ok((receiver, finished))
     }
+    #[cfg(test)]
+    fn register(&mut self, id: &str) -> AppResult<(watch::Receiver<bool>, watch::Sender<bool>)> {
+        self.reserve(id, None)
+    }
+    pub(crate) fn stop(&self, id: &str) {
+        if let Some(entry) = self.active.get(id) {
+            let _ = entry.cancel.send(true);
+        }
+    }
+}
 
-    fn cancel_for_deletion(&mut self, ids: &[String]) -> Vec<watch::Receiver<bool>> {
-        let mut waiting = Vec::new();
+/// Owns one logical send from preflight through final persistence. Every error,
+/// panic or cancelled worker drops this guard, releases the reservation and
+/// wakes deletion waiters. No database/filesystem work belongs under its lock.
+pub(crate) struct Reservation {
+    generations: Coordination,
+    id: String,
+    pub(crate) cancel: watch::Receiver<bool>,
+    finished: watch::Sender<bool>,
+}
+impl Reservation {
+    pub(crate) fn new(
+        generations: &Coordination,
+        id: &str,
+        assistant: Option<&str>,
+    ) -> AppResult<Self> {
+        let (cancel, finished) = generations
+            .lock()
+            .map_err(|_| "Generation state failed")?
+            .reserve(id, assistant)?;
+        Ok(Self {
+            generations: generations.clone(),
+            id: id.into(),
+            cancel,
+            finished,
+        })
+    }
+    pub(crate) fn check_cancelled(&self) -> AppResult<()> {
+        if *self.cancel.borrow() {
+            Err("Cancelled".into())
+        } else {
+            Ok(())
+        }
+    }
+    pub(crate) fn activate(&self) -> AppResult<()> {
+        let mut generations = self
+            .generations
+            .lock()
+            .map_err(|_| "Generation state failed")?;
+        self.check_cancelled()?;
+        let entry = generations
+            .active
+            .get_mut(&self.id)
+            .ok_or("Generation reservation was lost")?;
+        if entry.phase != Phase::Preparing {
+            return Err("Generation is already active".into());
+        }
+        entry.phase = Phase::Active;
+        Ok(())
+    }
+}
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if let Ok(mut generations) = self.generations.lock() {
+            generations.active.remove(&self.id);
+        }
+        let _ = self.finished.send(true);
+    }
+}
+
+/// Deletion owns its exclusion marker even if the async command is dropped.
+struct Deletion {
+    generations: Coordination,
+    ids: Vec<String>,
+    assistant: Option<String>,
+}
+impl Deletion {
+    fn begin(
+        generations: &Coordination,
+        ids: &[String],
+        assistant: Option<&str>,
+    ) -> AppResult<(Self, Vec<watch::Receiver<bool>>)> {
+        let mut state = generations.lock().map_err(|_| "Generation state failed")?;
         for id in ids {
-            *self.deleting.entry(id.clone()).or_default() += 1;
-            if let Some((cancel, done)) = self.active.get(id) {
-                let _ = cancel.send(true);
-                waiting.push(done.clone());
+            *state.deleting.entry(id.clone()).or_default() += 1;
+        }
+        if let Some(id) = assistant {
+            *state.deleting_assistants.entry(id.into()).or_default() += 1;
+        }
+        let mut waiting = Vec::new();
+        for (id, entry) in &state.active {
+            if ids.contains(id)
+                || assistant.is_some_and(|a| entry.assistant_id.as_deref() == Some(a))
+            {
+                let _ = entry.cancel.send(true);
+                waiting.push(entry.done.clone());
             }
         }
-        waiting
+        Ok((
+            Self {
+                generations: generations.clone(),
+                ids: ids.into(),
+                assistant: assistant.map(str::to_owned),
+            },
+            waiting,
+        ))
+    }
+}
+impl Drop for Deletion {
+    fn drop(&mut self) {
+        fn release(markers: &mut HashMap<String, usize>, id: &str) {
+            if let Some(count) = markers.get_mut(id) {
+                *count -= 1;
+                if *count == 0 {
+                    markers.remove(id);
+                }
+            }
+        }
+        if let Ok(mut state) = self.generations.lock() {
+            for id in &self.ids {
+                release(&mut state.deleting, id);
+            }
+            if let Some(id) = &self.assistant {
+                release(&mut state.deleting_assistants, id);
+            }
+        }
+    }
+}
+async fn wait_for_preparation_and_generation(waiting: Vec<watch::Receiver<bool>>) {
+    for mut done in waiting {
+        while !*done.borrow() && done.changed().await.is_ok() {}
     }
 }
 
@@ -143,28 +284,21 @@ pub(crate) async fn delete_after_cancellation(
     ids: &[String],
     delete: impl FnOnce() -> AppResult<()>,
 ) -> AppResult<()> {
-    let waiting = state
-        .generations
-        .lock()
-        .map_err(|_| "Generation state failed".to_string())?
-        .cancel_for_deletion(ids);
-    for mut done in waiting {
-        while !*done.borrow() && done.changed().await.is_ok() {}
-    }
-    let result = delete();
-    let mut generations = state
-        .generations
-        .lock()
-        .map_err(|_| "Generation state failed".to_string())?;
-    for id in ids {
-        if let Some(count) = generations.deleting.get_mut(id) {
-            *count -= 1;
-            if *count == 0 {
-                generations.deleting.remove(id);
-            }
-        }
-    }
-    result
+    let (_deletion, waiting) = Deletion::begin(&state.generations, ids, None)?;
+    wait_for_preparation_and_generation(waiting).await;
+    delete()
+}
+
+pub(crate) async fn delete_assistant_after_cancellation(
+    state: &AppState,
+    id: &str,
+    delete: impl FnOnce() -> AppResult<()>,
+) -> AppResult<()> {
+    // The marker covers pending starts too, before their conversation exists in
+    // SQLite. Enumerating persisted conversations under the mutex is unnecessary.
+    let (_deletion, waiting) = Deletion::begin(&state.generations, &[], Some(id))?;
+    wait_for_preparation_and_generation(waiting).await;
+    delete()
 }
 
 #[cfg(test)]
@@ -249,17 +383,18 @@ mod tests {
 
     #[test]
     fn branch_guard_blocks_active_and_deleting_sources() {
-        let mut generations = Generations::default();
-        assert!(generations.can_branch("source").is_ok());
-        let (_cancel, _done) = generations.register("source").unwrap();
-        assert!(generations
-            .can_branch("source")
-            .unwrap_err()
-            .contains("finish"));
-        assert!(generations.can_branch("independent").is_ok());
-        generations.active.remove("source");
-        generations.deleting.insert("source".into(), 1);
-        assert!(generations.can_branch("source").is_err());
+        let generations = Arc::new(Mutex::new(Generations::default()));
+        let source = Reservation::new(&generations, "source", None).unwrap();
+        assert!(Reservation::new(&generations, "source", None).is_err());
+        let independent = Reservation::new(&generations, "independent", None).unwrap();
+        drop(source);
+        generations
+            .lock()
+            .unwrap()
+            .deleting
+            .insert("source".into(), 1);
+        assert!(Reservation::new(&generations, "source", None).is_err());
+        drop(independent);
     }
 
     #[tokio::test]
@@ -334,3 +469,7 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "generation/generation_lifecycle_tests.rs"]
+mod generation_lifecycle_tests;

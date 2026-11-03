@@ -55,6 +55,8 @@ struct Totals {
     usage_incomplete: bool,
     snapshots: Vec<serde_json::Value>,
     turns: usize,
+    known_service_tier: Option<String>,
+    unknown_service_tier: bool,
 }
 impl Totals {
     fn new() -> Self {
@@ -66,6 +68,8 @@ impl Totals {
             usage_incomplete: false,
             snapshots: Vec::new(),
             turns: 0,
+            known_service_tier: None,
+            unknown_service_tier: false,
         }
     }
     fn add(&mut self, provider: &str, model: Option<&Model>, done: &mut Completion) {
@@ -112,13 +116,22 @@ impl Totals {
         add_tokens(&mut total.total_tokens, done.total_tokens);
         total.request_id = done.request_id.clone();
         total.model = done.model.clone();
-        total.service_tier = if self.turns == 1 {
-            done.service_tier.clone()
-        } else if total.service_tier == done.service_tier {
-            total.service_tier.take()
-        } else {
-            Some("mixed".into())
-        };
+        match &done.service_tier {
+            None => self.unknown_service_tier = true,
+            Some(tier) => match &self.known_service_tier {
+                None => self.known_service_tier = Some(tier.clone()),
+                Some(known) if known != tier => self.known_service_tier = Some("mixed".into()),
+                _ => {}
+            },
+        }
+        // Missing metadata cannot establish a tier for the whole logical turn.
+        // Keep known disagreement even when another request omitted its tier.
+        total.service_tier =
+            if self.known_service_tier.as_deref() == Some("mixed") || !self.unknown_service_tier {
+                self.known_service_tier.clone()
+            } else {
+                None
+            };
         let web = &mut total.web;
         let had_web = web.enabled || web.used;
         web.enabled |= done.web.enabled;
@@ -385,3 +398,7 @@ pub async fn run(
     }
     unreachable!("bounded loop always returns")
 }
+
+#[cfg(test)]
+#[path = "orchestration/tool_accounting_tests.rs"]
+mod tool_accounting_tests;

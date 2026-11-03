@@ -202,7 +202,7 @@ pub struct MessagePageInput {
     pub limit: Option<u32>,
 }
 
-/// Nine SELECTs for a non-empty selection, for full provider history, one result,
+/// Nine SELECTs for a non-empty UI selection, for one result,
 /// or a UI window. Reuse the bounded ID subquery for each relation, avoiding
 /// parameter limits and join multiplication. SQL fragments are internal only.
 fn load_selection(
@@ -210,6 +210,7 @@ fn load_selection(
     selected: &str,
     bindings: &[&dyn rusqlite::ToSql],
     window: bool,
+    generation: bool,
 ) -> rusqlite::Result<MessagePage> {
     use crate::web::{Citation, WebActivity, WebSource};
     let boundaries = if window {
@@ -218,8 +219,21 @@ fn load_selection(
     } else {
         "0,0".into()
     };
+    // Preserve the Message interface used by both adapters, without reading or
+    // parsing UI accounting snapshots. NULL aliases preserve message_row column
+    // order without fetching those stored values. Generation needs provenance/state only.
+    let columns = if generation {
+        "id,conversation_id,role,content,status,created_at,provider_id,model_id,
+         NULL AS prompt_tokens,NULL AS completion_tokens,NULL AS reasoning_tokens,
+         NULL AS cost_usd,NULL AS request_id,NULL AS error,provider_state,
+         NULL AS cached_input_tokens,NULL AS cache_write_input_tokens,NULL AS total_tokens,
+         NULL AS service_tier,NULL AS reported_cost_usd,NULL AS estimated_cost_usd,
+         NULL AS cost_source,NULL AS pricing_snapshot,history_copy"
+    } else {
+        MESSAGE_COLUMNS
+    };
     let mut stmt = c.prepare(&format!(
-        "SELECT {MESSAGE_COLUMNS},{boundaries} FROM messages WHERE id IN ({selected}) ORDER BY created_at,rowid"
+        "SELECT {columns},{boundaries} FROM messages WHERE id IN ({selected}) ORDER BY created_at,rowid"
     ))?;
     let mut has_more_before = false;
     let mut has_more_after = false;
@@ -267,75 +281,77 @@ fn load_selection(
             });
         }
     }
-    let mut stmt = c.prepare(&format!(
-        "SELECT {WEB_COLUMNS},message_id FROM message_web WHERE message_id IN ({selected})"
-    ))?;
-    for row in stmt.query_map(bindings, |r| Ok((r.get::<_, String>(11)?, web_row(r)?)))? {
-        let (key, web) = row?;
-        messages[indices[&key]].web = Some(web);
-    }
-    let mut stmt = c.prepare(&format!("SELECT id,url,title,position,cited,message_id FROM message_web_sources WHERE message_id IN ({selected}) ORDER BY message_id,position"))?;
-    for row in stmt.query_map(bindings, |r| {
-        Ok((
-            r.get::<_, String>(5)?,
-            WebSource {
-                id: r.get(0)?,
-                url: r.get(1)?,
-                title: r.get(2)?,
-                position: r.get(3)?,
-                cited: r.get(4)?,
-            },
-        ))
-    })? {
-        let (key, source) = row?;
-        if let Some(web) = &mut messages[indices[&key]].web {
-            web.sources.push(source);
+    if !generation {
+        let mut stmt = c.prepare(&format!(
+            "SELECT {WEB_COLUMNS},message_id FROM message_web WHERE message_id IN ({selected})"
+        ))?;
+        for row in stmt.query_map(bindings, |r| Ok((r.get::<_, String>(11)?, web_row(r)?)))? {
+            let (key, web) = row?;
+            messages[indices[&key]].web = Some(web);
         }
-    }
-    let mut stmt = c.prepare(&format!("SELECT source_id,start_index,end_index,position,index_unit,message_id FROM message_citations WHERE message_id IN ({selected}) ORDER BY message_id,position"))?;
-    for row in stmt.query_map(bindings, |r| {
-        Ok((
-            r.get::<_, String>(5)?,
-            Citation {
-                source_id: r.get(0)?,
-                start_index: r.get(1)?,
-                end_index: r.get(2)?,
-                position: r.get(3)?,
-                index_unit: r.get(4)?,
-            },
-        ))
-    })? {
-        let (key, citation) = row?;
-        if let Some(web) = &mut messages[indices[&key]].web {
-            web.citations.push(citation);
+        let mut stmt = c.prepare(&format!("SELECT id,url,title,position,cited,message_id FROM message_web_sources WHERE message_id IN ({selected}) ORDER BY message_id,position"))?;
+        for row in stmt.query_map(bindings, |r| {
+            Ok((
+                r.get::<_, String>(5)?,
+                WebSource {
+                    id: r.get(0)?,
+                    url: r.get(1)?,
+                    title: r.get(2)?,
+                    position: r.get(3)?,
+                    cited: r.get(4)?,
+                },
+            ))
+        })? {
+            let (key, source) = row?;
+            if let Some(web) = &mut messages[indices[&key]].web {
+                web.sources.push(source);
+            }
         }
-    }
-    let mut stmt = c.prepare(&format!("SELECT provider_id,action,engine,query,url,tool_call_id,sequence,message_id FROM web_activity WHERE message_id IN ({selected}) ORDER BY message_id,sequence"))?;
-    for row in stmt.query_map(bindings, |r| {
-        Ok((
-            r.get::<_, String>(7)?,
-            WebActivity {
-                provider_id: r.get(0)?,
-                action: r.get(1)?,
-                engine: r.get(2)?,
-                query: r.get(3)?,
-                url: r.get(4)?,
-                tool_call_id: r.get(5)?,
-                sequence: r.get(6)?,
-            },
-        ))
-    })? {
-        let (key, activity) = row?;
-        if let Some(web) = &mut messages[indices[&key]].web {
-            web.activity.push(activity);
+        let mut stmt = c.prepare(&format!("SELECT source_id,start_index,end_index,position,index_unit,message_id FROM message_citations WHERE message_id IN ({selected}) ORDER BY message_id,position"))?;
+        for row in stmt.query_map(bindings, |r| {
+            Ok((
+                r.get::<_, String>(5)?,
+                Citation {
+                    source_id: r.get(0)?,
+                    start_index: r.get(1)?,
+                    end_index: r.get(2)?,
+                    position: r.get(3)?,
+                    index_unit: r.get(4)?,
+                },
+            ))
+        })? {
+            let (key, citation) = row?;
+            if let Some(web) = &mut messages[indices[&key]].web {
+                web.citations.push(citation);
+            }
         }
-    }
-    let mut stmt = c.prepare(&format!("SELECT {},message_id FROM message_tool_runs WHERE message_id IN ({selected}) ORDER BY message_id,sequence",super::tool_runs::COLUMNS))?;
-    for row in stmt.query_map(bindings, |r| {
-        Ok((r.get::<_, String>(11)?, super::tool_runs::row(r)?))
-    })? {
-        let (key, run) = row?;
-        messages[indices[&key]].tool_runs.push(run);
+        let mut stmt = c.prepare(&format!("SELECT provider_id,action,engine,query,url,tool_call_id,sequence,message_id FROM web_activity WHERE message_id IN ({selected}) ORDER BY message_id,sequence"))?;
+        for row in stmt.query_map(bindings, |r| {
+            Ok((
+                r.get::<_, String>(7)?,
+                WebActivity {
+                    provider_id: r.get(0)?,
+                    action: r.get(1)?,
+                    engine: r.get(2)?,
+                    query: r.get(3)?,
+                    url: r.get(4)?,
+                    tool_call_id: r.get(5)?,
+                    sequence: r.get(6)?,
+                },
+            ))
+        })? {
+            let (key, activity) = row?;
+            if let Some(web) = &mut messages[indices[&key]].web {
+                web.activity.push(activity);
+            }
+        }
+        let mut stmt = c.prepare(&format!("SELECT {},message_id FROM message_tool_runs WHERE message_id IN ({selected}) ORDER BY message_id,sequence",super::tool_runs::COLUMNS))?;
+        for row in stmt.query_map(bindings, |r| {
+            Ok((r.get::<_, String>(11)?, super::tool_runs::row(r)?))
+        })? {
+            let (key, run) = row?;
+            messages[indices[&key]].tool_runs.push(run);
+        }
     }
     let mut stmt = c.prepare(&format!("SELECT message_id,mode,activity_response FROM message_request_modes WHERE message_id IN ({selected}) ORDER BY message_id,mode"))?;
     for row in stmt.query_map(bindings, |r| {
@@ -380,6 +396,7 @@ pub(super) fn load_messages(
         &format!("SELECT id FROM messages WHERE {scope}=?1"),
         &[&id],
         false,
+        false,
     )?
     .messages)
 }
@@ -422,7 +439,13 @@ pub fn message_page(
         format!("SELECT id FROM messages WHERE conversation_id=?1 {condition} ORDER BY created_at DESC,rowid DESC LIMIT ?3")
     };
     let page = with_db(db, |c| {
-        load_selection(c, &selected, &[&conversation_id, &anchor, &limit], true)
+        load_selection(
+            c,
+            &selected,
+            &[&conversation_id, &anchor, &limit],
+            true,
+            false,
+        )
     })?;
     if page.messages.is_empty() && input.around.is_some() {
         return Err("The matching message no longer exists in this conversation".into());
@@ -432,6 +455,24 @@ pub fn message_page(
 
 pub fn list_messages(db: &Db, conversation_id: &str) -> AppResult<Vec<Message>> {
     with_db(db, |c| load_messages(c, "conversation_id", conversation_id))
+}
+
+/// Complete replay history in four SELECTs: messages, attachment references,
+/// request modes and validated native surfaces. Web citations/activity, tool-run
+/// diagnostics and accounting snapshots are presentation/provenance records;
+/// neither adapter uses them to construct historical input. Provider wire state
+/// remains intact (including encrypted reasoning and its hosted-Web envelope).
+pub fn generation_history(db: &Db, conversation_id: &str) -> AppResult<Vec<Message>> {
+    with_db(db, |c| {
+        Ok(load_selection(
+            c,
+            "SELECT id FROM messages WHERE conversation_id=?1",
+            &[&conversation_id],
+            false,
+            true,
+        )?
+        .messages)
+    })
 }
 
 #[derive(Serialize)]

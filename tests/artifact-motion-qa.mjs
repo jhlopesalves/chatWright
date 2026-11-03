@@ -67,6 +67,12 @@ async function openArtifact(page, messageIndex, name = 'Open Artifact') {
   const message = page.locator('.message.assistant').nth(messageIndex);
   await message.hover();
   await message.getByRole('button', { name, exact: true }).click();
+  assert.equal(
+    await page.locator('iframe[title="Artifact preview"]').count(),
+    0,
+    'opening must be inert',
+  );
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
   const iframe = page.locator('iframe[title="Artifact preview"]');
   assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
   const handle = await iframe.elementHandle();

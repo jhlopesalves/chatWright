@@ -20,6 +20,8 @@
     RequestMode,
   } from './lib/types';
   import { providerName } from './lib/types';
+  import { createActionDialog } from './lib/action-dialog';
+  import { isPersistedConversationId } from './lib/navigation';
   import { createConversationSession } from './lib/conversation-session';
   import { createUsageRefresh } from './lib/usage-refresh';
   import { markStartup } from './lib/startup-performance';
@@ -59,25 +61,11 @@
     return saveAppearance(value);
   }
 
-  type ActionRequest = {
-    title: string;
-    description: string;
-    confirmLabel: string;
-    destructive?: boolean;
-    inputLabel?: string;
-    initialValue?: string;
-    requiredPhrase?: string;
-    onDelete?: () => void;
-    resolve: (value: string | null) => void;
-  };
-  let actionDialog: ActionRequest | null = null;
-  function askAction(request: Omit<ActionRequest, 'resolve'>): Promise<string | null> {
-    return new Promise((resolve) => (actionDialog = { ...request, resolve }));
-  }
-  function answerAction(value: string | null) {
-    actionDialog?.resolve(value);
-    actionDialog = null;
-  }
+  const actions = createActionDialog();
+  const actionRequest = actions.current;
+  $: actionDialog = $actionRequest;
+  const askAction = actions.ask;
+  const answerAction = actions.answer;
 
   let settings: Settings = {
     personalInstructions: '',
@@ -297,6 +285,7 @@
         loading = false;
       });
     return () => {
+      actions.dispose();
       generation.dispose();
       session.dispose();
       monthlyUsage.dispose();
@@ -457,6 +446,25 @@
   async function patchConversation(id: string, patch: ConversationPatch) {
     try {
       const previous = allConversations.find((chat) => chat.id === id);
+      if (
+        previous &&
+        patch.providerId &&
+        patch.providerId !== previous.providerId &&
+        isPersistedConversationId(id)
+      ) {
+        // Check persisted history, not the currently mounted page: a selected
+        // conversation may still be loading or the user may have navigated away.
+        const history = await api.messagePage(id, { limit: 1 });
+        if (
+          history.messages.length &&
+          (await askAction({
+            title: 'Change provider',
+            description: `Change from ${providerName(previous.providerId)} to ${providerName(patch.providerId)}? Relevant prior messages and attachments may be sent to ${providerName(patch.providerId)} on subsequent requests.`,
+            confirmLabel: 'Change provider',
+          })) === null
+        )
+          return;
+      }
       if (previous && (patch.providerId !== undefined || patch.modelId !== undefined)) {
         const provider = patch.providerId ?? previous.providerId;
         const modelId = patch.modelId ?? previous.modelId;

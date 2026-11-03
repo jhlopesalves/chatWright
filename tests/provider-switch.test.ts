@@ -1,0 +1,111 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import App from '../src/App.svelte';
+import { api } from '../src/lib/api';
+import { historyPage } from './history-fixture';
+import {
+  webConversation,
+  webMessage,
+  webModel,
+  directWebModel,
+  webSettings,
+  webUsage,
+} from './web-fixtures';
+
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock('../src/lib/api', () => ({
+  api: Object.fromEntries(
+    [
+      'settings',
+      'assistants',
+      'conversations',
+      'folders',
+      'models',
+      'quickChatRoute',
+      'usage',
+      'messagePage',
+      'updateConversation',
+      'refreshModels',
+    ].map((name) => [name, vi.fn()]),
+  ),
+  errorText: (error: unknown) => String(error),
+}));
+const conversation = { ...webConversation, title: 'Saved conversation' };
+const sameProviderModel = { ...webModel, id: 'second-router', name: 'Second router model' };
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  vi.mocked(api.settings).mockResolvedValue(webSettings);
+  vi.mocked(api.assistants).mockResolvedValue([]);
+  vi.mocked(api.folders).mockResolvedValue([]);
+  vi.mocked(api.conversations).mockResolvedValue([conversation]);
+  const models = [webModel, sameProviderModel, directWebModel].map((model) => ({
+    ...model,
+    fetchedAt: new Date().toISOString(),
+  }));
+  vi.mocked(api.models).mockResolvedValue(models);
+  vi.mocked(api.refreshModels).mockResolvedValue(models);
+  vi.mocked(api.quickChatRoute).mockResolvedValue(['openrouter', webModel.id]);
+  vi.mocked(api.usage).mockResolvedValue(webUsage);
+  vi.mocked(api.messagePage).mockResolvedValue(
+    historyPage([{ ...webMessage, conversationId: conversation.id }]),
+  );
+  vi.mocked(api.updateConversation).mockImplementation(async (_id, patch) => ({
+    ...conversation,
+    ...patch,
+  }));
+});
+afterEach(cleanup);
+async function selectModel(name: string, saved = true) {
+  const user = userEvent.setup();
+  render(App);
+  if (saved)
+    await user.click(await screen.findByRole('button', { name: conversation.title, exact: true }));
+  else await user.click(await screen.findByRole('button', { name: 'New chat', exact: true }));
+  await user.click(await screen.findByRole('button', { name: /^Choose model:/ }));
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Choose a model' })).getByRole('button', {
+      name: new RegExp(name),
+    }),
+  );
+  return user;
+}
+test('existing history requires explicit provider consent before persistence; accept updates once', async () => {
+  const user = await selectModel('GPT-6.1 Sol');
+  const dialog = await screen.findByRole('dialog', { name: 'Change provider' });
+  expect(dialog.textContent).toContain('OpenRouter');
+  expect(dialog.textContent).toContain('OpenAI Direct');
+  expect(dialog.textContent).toContain('prior messages and attachments');
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Change provider', exact: true }));
+  await waitFor(() => expect(api.updateConversation).toHaveBeenCalledOnce());
+  expect(api.updateConversation).toHaveBeenCalledWith(
+    conversation.id,
+    expect.objectContaining({ providerId: 'openai' }),
+  );
+});
+test('cancelling provider change preserves conversation and route', async () => {
+  const user = await selectModel('GPT-6.1 Sol');
+  const dialog = await screen.findByRole('dialog', { name: 'Change provider' });
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^Choose model: Web model/ })).toBeTruthy();
+});
+test('model changes within the provider need no confirmation', async () => {
+  await selectModel('Second router model');
+  await waitFor(() => expect(api.updateConversation).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
+});
+test('persisted empty conversations need no confirmation', async () => {
+  vi.mocked(api.messagePage).mockResolvedValue(historyPage([]));
+  await selectModel('GPT-6.1 Sol');
+  await waitFor(() => expect(api.updateConversation).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
+});
+test('unsent conversations change provider locally without confirmation or persistence', async () => {
+  await selectModel('GPT-6.1 Sol', false);
+  expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^Choose model: GPT-6.1 Sol/ })).toBeTruthy();
+});

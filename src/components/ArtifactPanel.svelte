@@ -24,9 +24,19 @@
   let iframe: HTMLIFrameElement;
   let panel: HTMLElement;
   let previousFocus: HTMLElement | null = null;
+  let loadedArtifact = artifact;
+  $: if (artifact !== loadedArtifact) {
+    release();
+    source = { ...artifact.source };
+    language = 'html';
+    loadedArtifact = artifact;
+  }
   function release() {
     if (url) URL.revokeObjectURL(url);
     url = '';
+    runId = '';
+    entries = [];
+    error = '';
   }
   function run() {
     release();
@@ -93,7 +103,6 @@
   }
   onMount(() => {
     previousFocus = returnFocus ?? (document.activeElement as HTMLElement | null);
-    run();
     panel.querySelector<HTMLButtonElement>('[aria-label="Close Artifact"]')?.focus();
   });
   onDestroy(() => {
@@ -151,13 +160,17 @@
         class="secondary"
         type="button"
         onclick={() => {
+          release();
           source = { ...artifact.source };
         }}>Reset</button
       >
       <button class="primary" type="button" onclick={run}>Run</button>
     </div>
   </div>
-  <p class="hint artifact-sandbox-note">Sandboxed preview · external network access is disabled</p>
+  <p class="hint artifact-sandbox-note">
+    Choose Run to execute the current source. Sandboxed preview · external network access is
+    disabled
+  </p>
   {#if error}<p class="error small artifact-error" role="alert">{error}</p>{/if}
   <div
     class="artifact-view artifact-preview"
@@ -175,7 +188,9 @@
           referrerpolicy="no-referrer"
           allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
         ></iframe>
-      {/key}{/if}
+      {/key}{:else}
+      <p class="hint">Preview has not been run. Inspect the source in Code, then choose Run.</p>
+    {/if}
   </div>
   <div
     class="artifact-view artifact-code"

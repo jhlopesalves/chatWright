@@ -3,7 +3,7 @@
 use crate::{
     attachments,
     db::{self, AppResult, Assistant, Conversation, ConversationPatch, Message, Model},
-    generation::{RequestMode, RequestPolicy},
+    generation::{RequestMode, RequestPolicy, Reservation},
     providers::{self, openai, openrouter, shared::StreamEvent},
     state::AppState,
     web,
@@ -165,24 +165,35 @@ fn prepare_request(
 }
 
 #[tauri::command]
-pub(crate) fn start_chat(
+pub(crate) async fn start_chat(
     state: State<'_, AppState>,
     input: db::StartChatInput,
     content: String,
     attachment_ids: Option<Vec<String>>,
     request_modes: Option<Vec<RequestMode>>,
 ) -> AppResult<db::StartedChat> {
-    let generations = state
-        .generations
-        .lock()
-        .map_err(|_| "Generation state failed".to_string())?;
-    if input
-        .assistant_id
-        .as_ref()
-        .is_some_and(|id| generations.deleting_assistants.contains_key(id))
-    {
-        return Err("Assistant is being deleted".into());
-    }
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        start_prepared(&state, input, content, attachment_ids, request_modes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn start_prepared(
+    state: &AppState,
+    input: db::StartChatInput,
+    content: String,
+    attachment_ids: Option<Vec<String>>,
+    request_modes: Option<Vec<RequestMode>>,
+) -> AppResult<db::StartedChat> {
+    // A pending start has no persisted conversation yet, but assistant deletion
+    // must still cancel/wait for its preparation and first-message transaction.
+    let reservation = Reservation::new(
+        &state.generations,
+        &db::new_id(),
+        input.assistant_id.as_deref(),
+    )?;
     db::setting(&state.db, &format!("{}_api_key", input.provider_id))?
         .filter(|key| !key.is_empty())
         .ok_or_else(|| format!("Add a {} API key in Settings first", input.provider_id))?;
@@ -204,7 +215,7 @@ pub(crate) fn start_chat(
         branched_from_conversation_id: None,
         branched_from_message_id: None,
     };
-    let model = request_model(&state, &preview)?;
+    let model = request_model(state, &preview)?;
     let assistant = input
         .assistant_id
         .as_deref()
@@ -215,19 +226,19 @@ pub(crate) fn start_chat(
     let mut history = vec![db::draft_message(
         "pending",
         content.trim(),
-        staged_inputs(&state, &ids)?,
+        staged_inputs(state, &ids)?,
     )];
     history[0].request_modes = modes.clone();
     prepare_request(
-        &state,
+        state,
         &preview,
         &mut history,
         model.as_ref(),
         assistant.as_ref(),
         &personal,
     )?;
+    reservation.check_cancelled()?;
     let started = db::start_chat_with_request(&state.db, input, &content, &ids, &modes)?;
-    drop(generations);
     if ordinary {
         db::set_setting(
             &state.db,
@@ -261,7 +272,7 @@ pub(crate) struct SendResult {
 #[tauri::command]
 // Tauri maps named IPC arguments at this boundary; state and app are injected.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn send_chat(
+pub(crate) async fn send_chat(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     conversation_id: String,
@@ -271,6 +282,44 @@ pub(crate) fn send_chat(
     request_modes: Option<Vec<RequestMode>>,
     activity_surface_id: Option<String>,
 ) -> AppResult<SendResult> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        send_prepared(
+            move |event| {
+                let _ = app.emit("chat-stream", event);
+            },
+            &state,
+            conversation_id,
+            content,
+            retry,
+            attachment_ids,
+            request_modes,
+            activity_surface_id,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_prepared(
+    emit: impl Fn(StreamEvent) + Send + Sync + 'static,
+    state: &AppState,
+    conversation_id: String,
+    content: String,
+    retry: bool,
+    attachment_ids: Option<Vec<String>>,
+    request_modes: Option<Vec<RequestMode>>,
+    activity_surface_id: Option<String>,
+) -> AppResult<SendResult> {
+    let initial = db::get_conversation(&state.db, &conversation_id)?;
+    let reservation = Reservation::new(
+        &state.generations,
+        &conversation_id,
+        initial.assistant_id.as_deref(),
+    )?;
+    // Deletion may have completed between the initial identity lookup and the
+    // reservation. Reload under reservation rather than using a stale snapshot.
     let conversation = db::get_conversation(&state.db, &conversation_id)?;
     let key = db::setting(&state.db, &format!("{}_api_key", conversation.provider_id))?
         .filter(|s| !s.is_empty())
@@ -286,24 +335,7 @@ pub(crate) fn send_chat(
         .map(|id| db::get_assistant(&state.db, id))
         .transpose()?;
     let personal = db::setting(&state.db, "personal_instructions")?.unwrap_or_default();
-    let model = request_model(&state, &conversation)?;
-    let mut generations = state
-        .generations
-        .lock()
-        .map_err(|_| "Generation state failed".to_string())?;
-    if generations.deleting.contains_key(&conversation_id) {
-        return Err("Conversation is being deleted".into());
-    }
-    if conversation
-        .assistant_id
-        .as_ref()
-        .is_some_and(|id| generations.deleting_assistants.contains_key(id))
-    {
-        return Err("Assistant is being deleted".into());
-    }
-    if generations.active.contains_key(&conversation_id) {
-        return Err("A response is already generating in this conversation".into());
-    }
+    let model = request_model(state, &conversation)?;
     let ids = attachment_ids.unwrap_or_default();
     let modes = checked_modes(request_modes.unwrap_or_default())?;
     let study_response = activity_surface_id.is_some();
@@ -319,7 +351,8 @@ pub(crate) fn send_chat(
     if retry && !ids.is_empty() {
         return Err("Retry uses the persisted message attachments".into());
     }
-    let mut history = db::list_messages(&state.db, &conversation_id)?;
+    let mut history = db::generation_history(&state.db, &conversation_id)?;
+    reservation.check_cancelled()?;
     let is_first_user_message = !history.iter().any(|m| m.role == "user");
     if retry {
         if is_first_user_message {
@@ -332,7 +365,7 @@ pub(crate) fn send_chat(
         history.push(db::draft_message(
             &conversation_id,
             content.trim(),
-            staged_inputs(&state, &ids)?,
+            staged_inputs(state, &ids)?,
         ));
         let draft = history.last_mut().expect("new user turn");
         draft.request_modes = modes.clone();
@@ -340,7 +373,7 @@ pub(crate) fn send_chat(
     }
     // All preflight checks happen before any new row or paid request exists.
     let body = prepare_request(
-        &state,
+        state,
         &conversation,
         &mut history,
         model.as_ref(),
@@ -352,6 +385,16 @@ pub(crate) fn send_chat(
             .iter()
             .flat_map(|message| &message.attachments)
             .any(|attachment| matches!(attachment.kind.as_str(), "image" | "pdf"));
+    let policy = RequestPolicy::from_modes(
+        &history
+            .iter()
+            .rev()
+            .find(|m| m.role == "user")
+            .expect("preflight user")
+            .request_modes,
+    );
+    let tools = state.tools.select(&policy.tools())?;
+    reservation.activate()?;
     let user = if retry {
         None
     } else {
@@ -399,24 +442,13 @@ pub(crate) fn send_chat(
         Some(&conversation.provider_id),
         Some(&conversation.model_id),
     )?;
-    let (rx, finished) = generations.register(&conversation_id)?;
-    drop(generations);
+    let rx = reservation.cancel.clone();
     let database = state.db.clone();
     let client = state.client.clone();
-    let policy = RequestPolicy::from_modes(
-        &history
-            .iter()
-            .rev()
-            .find(|m| m.role == "user")
-            .expect("preflight user")
-            .request_modes,
-    );
-    let tools = state.tools.select(&policy.tools())?;
     let permitted_attachment_ids = history
         .iter()
         .flat_map(|m| m.attachments.iter().map(|a| a.id.clone()))
         .collect();
-    let generations = state.generations.clone();
     let message_id = placeholder.id.clone();
     let event_conversation_id = conversation_id.clone();
     let provider_id = conversation.provider_id.clone();
@@ -424,30 +456,24 @@ pub(crate) fn send_chat(
         let mut partial = String::new();
         let emit_delta = |delta: String, partial: &mut String| {
             partial.push_str(&delta);
-            let _ = app.emit(
-                "chat-stream",
-                StreamEvent {
-                    conversation_id: event_conversation_id.clone(),
-                    message_id: message_id.clone(),
-                    delta,
-                    done: false,
-                    error: None,
-                    web_status: None,
-                },
-            );
+            emit(StreamEvent {
+                conversation_id: event_conversation_id.clone(),
+                message_id: message_id.clone(),
+                delta,
+                done: false,
+                error: None,
+                web_status: None,
+            });
         };
         let emit_web_status = |status: String| {
-            let _ = app.emit(
-                "chat-stream",
-                StreamEvent {
-                    conversation_id: event_conversation_id.clone(),
-                    message_id: message_id.clone(),
-                    delta: String::new(),
-                    done: false,
-                    error: None,
-                    web_status: Some(status),
-                },
-            );
+            emit(StreamEvent {
+                conversation_id: event_conversation_id.clone(),
+                message_id: message_id.clone(),
+                delta: String::new(),
+                done: false,
+                error: None,
+                web_status: Some(status),
+            });
         };
         let mut session = providers::HttpSession {
             client,
@@ -534,21 +560,15 @@ pub(crate) fn send_chat(
                 "Could not save the response locally: {persist_error}"
             ));
         }
-        let _ = app.emit(
-            "chat-stream",
-            StreamEvent {
-                conversation_id: event_conversation_id.clone(),
-                message_id,
-                delta: String::new(),
-                done: true,
-                error,
-                web_status: None,
-            },
-        );
-        if let Ok(mut generations) = generations.lock() {
-            generations.active.remove(&event_conversation_id);
-        }
-        let _ = finished.send(true);
+        emit(StreamEvent {
+            conversation_id: event_conversation_id.clone(),
+            message_id,
+            delta: String::new(),
+            done: true,
+            error,
+            web_status: None,
+        });
+        drop(reservation);
     });
     Ok(SendResult {
         user,
@@ -558,15 +578,11 @@ pub(crate) fn send_chat(
 
 #[tauri::command]
 pub(crate) fn stop_chat(state: State<'_, AppState>, conversation_id: String) -> AppResult<()> {
-    if let Some((sender, _)) = state
+    state
         .generations
         .lock()
         .map_err(|_| "Generation state failed".to_string())?
-        .active
-        .get(&conversation_id)
-    {
-        let _ = sender.send(true);
-    }
+        .stop(&conversation_id);
     Ok(())
 }
 
@@ -575,6 +591,121 @@ mod tests {
     use super::*;
     use crate::generation::Generations;
     use std::sync::{Arc, Mutex};
+
+    fn lifecycle_state() -> (AppState, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("personal-chat-lifecycle-{}", db::new_id()));
+        let state = AppState {
+            tools: Arc::new(crate::tools::ToolRegistry::new(vec![]).unwrap()),
+            db: Arc::new(db::open(&root.join("test.sqlite3")).unwrap()),
+            attachments: attachments::Store::new(root.join("attachments")).unwrap(),
+            client: reqwest::Client::new(),
+            generations: Arc::new(Mutex::new(Generations::default())),
+        };
+        db::set_setting(&state.db, "openai_api_key", "offline-fixture").unwrap();
+        (state, root)
+    }
+
+    #[test]
+    fn failed_send_and_retry_preflight_release_reservation_without_placeholder_or_request() {
+        let (state, root) = lifecycle_state();
+        let conversation =
+            db::create_conversation(&state.db, None, Some(("openai", "fixture"))).unwrap();
+        // No user message to retry; a normal send with invalid modes; invalid
+        // staged attachment; unsupported model for Study; each exercises the
+        // production send path before the provider worker can exist.
+        for (retry, ids, modes) in [
+            (true, vec![], vec![]),
+            (false, vec![], vec![RequestMode::Study, RequestMode::Study]),
+            (false, vec!["missing".into()], vec![]),
+            (false, vec![], vec![RequestMode::Study]),
+        ] {
+            assert!(send_prepared(
+                |_| panic!("preflight emitted an event"),
+                &state,
+                conversation.id.clone(),
+                "question".into(),
+                retry,
+                Some(ids),
+                Some(modes),
+                None
+            )
+            .is_err());
+            assert!(db::list_messages(&state.db, &conversation.id)
+                .unwrap()
+                .is_empty());
+            assert!(Reservation::new(&state.generations, &conversation.id, None).is_ok());
+        }
+        // History preparation fails on a persisted file integrity error too.
+        let id = state.attachments.begin("old.txt".into(), 5).unwrap();
+        state.attachments.append(&id, b"exact").unwrap();
+        state.attachments.finish(&state.db, &id).unwrap();
+        db::insert_user_message(
+            &state.db,
+            &conversation.id,
+            "original",
+            std::slice::from_ref(&id),
+        )
+        .unwrap();
+        std::fs::write(root.join("attachments").join(&id), b"wrong").unwrap();
+        for retry in [false, true] {
+            let error = send_prepared(
+                |_| panic!("preflight emitted an event"),
+                &state,
+                conversation.id.clone(),
+                "next".into(),
+                retry,
+                None,
+                None,
+                None,
+            )
+            .err()
+            .unwrap();
+            assert!(error.contains("integrity"), "{error}");
+            assert_eq!(
+                db::list_messages(&state.db, &conversation.id)
+                    .unwrap()
+                    .len(),
+                1
+            );
+            assert!(Reservation::new(&state.generations, &conversation.id, None).is_ok());
+        }
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_pending_start_preflight_leaves_no_conversation_or_assistant_reservation() {
+        let (state, root) = lifecycle_state();
+        let input = db::StartChatInput {
+            assistant_id: None,
+            folder_id: None,
+            provider_id: "openai".into(),
+            model_id: "fixture".into(),
+            generation_settings: serde_json::json!({}),
+            web_mode: "off".into(),
+        };
+        assert!(start_prepared(
+            &state,
+            input,
+            "question".into(),
+            Some(vec!["missing".into()]),
+            None
+        )
+        .is_err());
+        assert!(db::list_conversations(&state.db).unwrap().is_empty());
+        // An unrelated start is not obstructed by a stale failed reservation.
+        let input = db::StartChatInput {
+            assistant_id: None,
+            folder_id: None,
+            provider_id: "openai".into(),
+            model_id: "fixture".into(),
+            generation_settings: serde_json::json!({}),
+            web_mode: "off".into(),
+        };
+        assert!(start_prepared(&state, input, "question".into(), None, None).is_ok());
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn unloaded_ui_history_still_replays_attachments_web_and_reasoning_to_providers() {
@@ -682,12 +813,14 @@ mod tests {
                 .any(|m| m.id == start.user.id || m.id == reply.id));
             assert_eq!(page.history_input.len(), 3);
             // This is the same full-history loader and preflight used by send_chat.
-            let mut history = db::list_messages(&state.db, &start.conversation.id).unwrap();
+            let mut history = db::generation_history(&state.db, &start.conversation.id).unwrap();
             assert_eq!(history.len(), 1000);
-            assert_eq!(
-                history[1].web.as_ref().unwrap().sources[0].url,
-                "https://example.com/history"
-            );
+            assert!(history[1].web.is_none()); // UI-only provenance is not hydrated.
+            assert!(history[1]
+                .provider_state
+                .as_ref()
+                .unwrap()
+                .contains("opaque-history"));
             let model = request_model(&state, &start.conversation).unwrap();
             let request = prepare_request(
                 &state,
@@ -698,6 +831,20 @@ mod tests {
                 "Current instructions",
             )
             .unwrap();
+            let mut reference = db::list_messages(&state.db, &start.conversation.id).unwrap();
+            let expected = prepare_request(
+                &state,
+                &start.conversation,
+                &mut reference,
+                model.as_ref(),
+                None,
+                "Current instructions",
+            )
+            .unwrap();
+            assert_eq!(
+                request, expected,
+                "lean history must preserve the complete rich request"
+            );
             let body = request.to_string();
             assert!(body.contains("Original question outside the UI window"));
             assert!(body.contains("Exact historical attachment"));
@@ -809,8 +956,12 @@ mod tests {
 
             conversation.model_id = "gpt-6.1-sol".into();
             conversation.web_mode = "auto".into();
-            db::save_web_settings(
+            db::save_settings(
                 &state.db,
+                "",
+                None,
+                None,
+                None,
                 &web::WebSettings {
                     max_tool_calls: 5,
                     ..Default::default()

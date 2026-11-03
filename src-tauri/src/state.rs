@@ -3,6 +3,7 @@
 use crate::{attachments, db, generation::Generations};
 use std::sync::{Arc, Mutex};
 
+#[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) db: Arc<db::Db>,
     pub(crate) client: reqwest::Client,

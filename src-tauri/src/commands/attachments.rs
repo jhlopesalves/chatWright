@@ -51,11 +51,15 @@ pub(crate) fn append_attachment_base64(
 }
 
 #[tauri::command]
-pub(crate) fn finish_attachment(
+pub(crate) async fn finish_attachment(
     state: State<'_, AppState>,
     id: String,
 ) -> AppResult<attachments::Attachment> {
-    state.attachments.finish(&state.db, &id)
+    let store = state.attachments.clone();
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || store.finish(&db, &id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -69,20 +73,35 @@ pub(crate) fn discard_attachments(state: State<'_, AppState>, ids: Vec<String>) 
 }
 
 #[tauri::command]
-pub(crate) fn attachment_image(
+pub(crate) async fn attachment_image(
     state: State<'_, AppState>,
     id: String,
     thumbnail: bool,
 ) -> AppResult<String> {
-    state.attachments.image_url(&state.db, &id, thumbnail)
+    let store = state.attachments.clone();
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || store.image_url(&db, &id, thumbnail))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub(crate) fn attachment_preview(state: State<'_, AppState>, id: String) -> AppResult<String> {
-    let attachment = attachments::get(&state.db, &id)?;
-    let bytes = state.attachments.read(&attachment)?;
+pub(crate) async fn attachment_preview(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<String> {
+    let store = state.attachments.clone();
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || preview(&store, &db, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn preview(store: &attachments::Store, db: &crate::db::Db, id: &str) -> AppResult<String> {
+    let attachment = attachments::get(db, id)?;
+    let bytes = store.read(&attachment)?;
     if attachments::is_office(&attachment.kind) {
-        attachments::extracted_text(&state.db, &id)
+        attachments::extracted_text(db, id)
     } else if attachment.kind == "text" {
         String::from_utf8(bytes).map_err(|_| "Attachment is not UTF-8".into())
     } else if attachment.kind == "pdf" {

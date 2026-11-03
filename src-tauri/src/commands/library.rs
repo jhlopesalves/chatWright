@@ -2,7 +2,7 @@
 
 use crate::{
     db::{self, AppResult, Assistant, AssistantInput, Folder},
-    generation::delete_after_cancellation,
+    generation::delete_assistant_after_cancellation,
     state::AppState,
 };
 use tauri::State;
@@ -21,8 +21,8 @@ pub(crate) fn save_assistant(
 }
 
 #[tauri::command]
-pub(crate) fn delete_assistant(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    db::delete_assistant(&state.db, &id)
+pub(crate) async fn delete_assistant(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    delete_assistant_after_cancellation(&state, &id, || db::delete_assistant(&state.db, &id)).await
 }
 
 #[tauri::command]
@@ -30,38 +30,11 @@ pub(crate) async fn delete_assistant_with_conversations(
     state: State<'_, AppState>,
     id: String,
 ) -> AppResult<()> {
-    let ids = {
-        let mut generations = state
-            .generations
-            .lock()
-            .map_err(|_| "Generation state failed".to_string())?;
-        let ids = db::list_conversations(&state.db)?
-            .into_iter()
-            .filter(|conversation| conversation.assistant_id.as_deref() == Some(&id))
-            .map(|conversation| conversation.id)
-            .collect::<Vec<_>>();
-        *generations
-            .deleting_assistants
-            .entry(id.clone())
-            .or_default() += 1;
-        ids
-    };
-    let result = delete_after_cancellation(&state, &ids, || {
+    delete_assistant_after_cancellation(&state, &id, || {
         db::delete_assistant_with_conversations(&state.db, &id)?;
         state.attachments.cleanup(&state.db, false)
     })
-    .await;
-    let mut generations = state
-        .generations
-        .lock()
-        .map_err(|_| "Generation state failed".to_string())?;
-    if let Some(count) = generations.deleting_assistants.get_mut(&id) {
-        *count -= 1;
-        if *count == 0 {
-            generations.deleting_assistants.remove(&id);
-        }
-    }
-    result
+    .await
 }
 
 #[tauri::command]
