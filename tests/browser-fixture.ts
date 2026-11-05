@@ -440,9 +440,14 @@ function emit(event: StreamEvent) {
 }
 let active: {
   conversationId: string;
+  operationId: string;
   message: Message;
   timer: ReturnType<typeof setInterval>;
 } | null = null;
+const operationPermits = new Set<string>();
+function claimOperation(id: string) {
+  if (!operationPermits.delete(id)) throw new Error('Cancelled');
+}
 const fixtureModels: Model[] = [
   {
     ...webModel,
@@ -557,12 +562,21 @@ const updates = {
     return stored;
   },
   discardAttachments: async () => {},
+  beginOperation: async () => {
+    const id = crypto.randomUUID();
+    operationPermits.add(id);
+    return id;
+  },
+  releaseOperation: async (id: string) => {
+    operationPermits.delete(id);
+  },
   startChat: async (
-    input: Partial<Conversation>,
+    input: Partial<Conversation> & { operationId: string },
     content: string,
     _attachmentIds: string[] = [],
     requestModes: RequestMode[] = [],
   ) => {
+    claimOperation(input.operationId);
     const conversation = {
       ...webConversation,
       ...input,
@@ -589,7 +603,9 @@ const updates = {
     attachmentIds: string[] = [],
     requestModes: RequestMode[] = [],
     activitySurfaceId?: string,
+    operationId?: string,
   ) => {
+    claimOperation(operationId!);
     const user = retry
       ? null
       : {
@@ -640,11 +656,12 @@ const updates = {
         active = null;
       }
     }, 100);
-    active = { conversationId: id, message: assistant, timer };
+    active = { conversationId: id, operationId: operationId!, message: assistant, timer };
     return { user, assistant };
   },
-  stop: async (id: string) => {
-    if (active?.conversationId === id) {
+  stop: async (id: string, operationId: string) => {
+    operationPermits.delete(operationId);
+    if (active?.conversationId === id && active.operationId === operationId) {
       clearInterval(active.timer);
       active.message.error = 'Stopped by user';
       emit({

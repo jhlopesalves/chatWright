@@ -3,7 +3,13 @@ import { get } from 'svelte/store';
 import { createConversationSession, HISTORY_PAGE_SIZE } from '../src/lib/conversation-session';
 import { historyPage } from './history-fixture';
 import { webConversation, webMessage } from './web-fixtures';
-import type { Message, MessagePage, MessagePageInput, ConversationPatch } from '../src/lib/types';
+import type {
+  Conversation,
+  Message,
+  MessagePage,
+  MessagePageInput,
+  ConversationPatch,
+} from '../src/lib/types';
 
 const history = Array.from({ length: 1000 }, (_, i): Message => ({
   ...webMessage,
@@ -28,6 +34,172 @@ function fixture() {
   session.initialise([webConversation]);
   return { session, backend };
 }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Model SQLite's field-specific writes independently from IPC delivery. */
+function mutationFixture() {
+  const f = fixture();
+  const other = { ...webConversation, id: 'other' };
+  const stored = new Map([webConversation, other].map((c) => [c.id, c]));
+  const writes: Array<{
+    id: string;
+    patch: ConversationPatch;
+    response: ReturnType<typeof deferred<Conversation>>;
+    commit: () => Conversation;
+  }> = [];
+  f.session.initialise([...stored.values()]);
+  f.backend.updateConversation.mockImplementation((id, patch) => {
+    const response = deferred<Conversation>();
+    writes.push({
+      id,
+      patch,
+      response,
+      commit() {
+        const saved = { ...stored.get(id)!, ...patch };
+        stored.set(id, saved);
+        return saved;
+      },
+    });
+    return response.promise;
+  });
+  return { ...f, stored, writes };
+}
+
+test('same-conversation patches order both database writes and acknowledgements', async () => {
+  const { session, writes, stored } = mutationFixture();
+  const id = webConversation.id;
+  const pin = session.patch(id, { pinned: true });
+  const model = session.patch(id, { modelId: 'new-model' });
+  let readyToSend = false;
+  const ready = session.ensureLatest(id).then(() => {
+    readyToSend = true;
+  });
+  expect(writes).toHaveLength(1);
+  expect(get(session).conversations.find((c) => c.id === id)?.pinned).toBe(true);
+  writes[0].response.resolve(writes[0].commit());
+  await pin;
+  expect(readyToSend).toBe(false);
+  expect(writes).toHaveLength(2);
+  writes[1].response.resolve(writes[1].commit());
+  await model;
+  await ready;
+  expect(readyToSend).toBe(true);
+  expect(get(session).conversations.find((c) => c.id === id)).toEqual(stored.get(id));
+  expect(stored.get(id)).toMatchObject({ pinned: true, modelId: 'new-model' });
+});
+
+test('rename, archive and folder move survive every earlier acknowledgement', async () => {
+  const { session, writes, stored } = mutationFixture();
+  const id = webConversation.id;
+  const patches = [{ title: 'Renamed' }, { archived: true }, { folderId: 'folder' }];
+  const pending = patches.map((patch) => session.patch(id, patch));
+  for (let index = 0; index < pending.length; index++) {
+    expect(writes).toHaveLength(index + 1);
+    writes[index].response.resolve(writes[index].commit());
+    await pending[index];
+  }
+  expect(get(session).conversations.find((c) => c.id === id)).toEqual(stored.get(id));
+  expect(stored.get(id)).toMatchObject({ title: 'Renamed', archived: true, folderId: 'folder' });
+});
+
+test('failed patch rolls back before a queued change and the queue remains reusable', async () => {
+  const { session, writes, stored } = mutationFixture();
+  const id = webConversation.id;
+  const failed = expect(session.patch(id, { title: 'Bad rename' })).rejects.toThrow('Offline');
+  const valid = session.patch(id, { pinned: true });
+  expect(writes).toHaveLength(1);
+  writes[0].response.reject(new Error('Offline'));
+  await failed;
+  writes[1].response.resolve(writes[1].commit());
+  await valid;
+  expect(get(session).conversations.find((c) => c.id === id)).toEqual(stored.get(id));
+  expect(stored.get(id)).toMatchObject({ title: webConversation.title, pinned: true });
+  const next = session.patch(id, { modelId: 'next' });
+  expect(writes).toHaveLength(3);
+  writes[2].response.resolve(writes[2].commit());
+  await next;
+});
+
+test('late patch acknowledgements preserve navigation and the other history window', async () => {
+  const { session, writes } = mutationFixture();
+  await session.open(webConversation.id);
+  const patch = session.patch(webConversation.id, { title: 'Renamed' });
+  await session.open('other', 'm-700');
+  const selected = get(session);
+  writes[0].response.resolve(writes[0].commit());
+  await patch;
+  expect(get(session)).toMatchObject({ selectedId: 'other', targetId: 'm-700', historyError: '' });
+  expect(get(session).page).toBe(selected.page);
+});
+
+test('deletion suppresses in-flight acknowledgement and prevents queued writes', async () => {
+  const { session, writes } = mutationFixture();
+  const id = webConversation.id;
+  const first = session.patch(id, { title: 'Renamed' });
+  const queued = expect(session.patch(id, { archived: true })).rejects.toThrow('deleted');
+  await session.remove(id);
+  writes[0].response.resolve(writes[0].commit());
+  await Promise.all([first, queued]);
+  expect(writes).toHaveLength(1);
+  expect(get(session).conversations.some((c) => c.id === id)).toBe(false);
+});
+
+test('slow conversation A does not block conversation B and stale refreshes are ignored', async () => {
+  const { session, backend, writes, stored } = mutationFixture();
+  const stale = deferred<Conversation[]>();
+  backend.conversations.mockReturnValueOnce(stale.promise);
+  const refresh = session.refresh();
+  const a = session.patch(webConversation.id, { pinned: true });
+  const b = session.patch('other', { modelId: 'new-model' });
+  expect(writes).toHaveLength(2);
+  writes[1].response.resolve(writes[1].commit());
+  await b;
+  expect(get(session).conversations.find((c) => c.id === 'other')).toEqual(stored.get('other'));
+  stale.resolve([webConversation]);
+  await refresh;
+  expect(get(session).conversations.some((c) => c.id === 'other')).toBe(true);
+  writes[0].response.resolve(writes[0].commit());
+  await a;
+});
+
+test('patch acknowledgement cannot revert a conversation already reconciled from stream completion', async () => {
+  const { session, writes, stored } = mutationFixture();
+  const id = webConversation.id;
+  const pin = session.patch(id, { pinned: true });
+  const oldAcknowledgement = writes[0].commit();
+  const completed = {
+    ...oldAcknowledgement,
+    title: 'Title from accepted turn',
+    updatedAt: '2026-11-05T00:00:00Z',
+  };
+  stored.set(id, completed);
+  session.reconcile({ conversation: completed, message: webMessage });
+  writes[0].response.resolve(oldAcknowledgement);
+  await pin;
+  expect(get(session).conversations.find((c) => c.id === id)).toEqual(stored.get(id));
+});
+
+test('disposal rejects queued mutations and ignores an in-flight acknowledgement', async () => {
+  const { session, writes } = mutationFixture();
+  const id = webConversation.id;
+  const first = session.patch(id, { pinned: true });
+  const queued = expect(session.patch(id, { modelId: 'next' })).rejects.toThrow('closed');
+  const before = get(session);
+  session.dispose();
+  writes[0].response.resolve(writes[0].commit());
+  await Promise.all([first, queued]);
+  expect(writes).toHaveLength(1);
+  expect(get(session)).toBe(before);
+});
 test('pending preparation cannot promote a discarded workspace from a stale acknowledgement', async () => {
   const { session } = fixture();
   const id = session.newChat(webConversation);

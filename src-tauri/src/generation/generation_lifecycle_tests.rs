@@ -6,6 +6,52 @@ fn coordination() -> Coordination {
 }
 
 #[test]
+fn operation_permits_are_single_use_bounded_and_expire_closed() {
+    let state = coordination();
+    let mut ids = Vec::new();
+    for _ in 0..MAX_UNCLAIMED_OPERATIONS {
+        ids.push(state.lock().unwrap().begin_operation().unwrap());
+    }
+    assert!(state.lock().unwrap().begin_operation().is_err());
+    state.lock().unwrap().release_operation(&ids[0]);
+    assert!(Reservation::claim(&state, "chat", None, &ids[0]).is_err());
+    let expired = state.lock().unwrap().begin_operation().unwrap();
+    state
+        .lock()
+        .unwrap()
+        .unclaimed
+        .insert(expired.clone(), std::time::Instant::now());
+    assert!(Reservation::claim(&state, "chat", None, &expired).is_err());
+    let reservation = Reservation::claim(&state, "chat", None, &ids[1]).unwrap();
+    assert!(Reservation::claim(&state, "other", None, &ids[1]).is_err());
+    drop(reservation);
+    for id in ids {
+        state.lock().unwrap().release_operation(&id);
+    }
+    let state = state.lock().unwrap();
+    assert!(state.unclaimed.is_empty());
+    assert!(state.active.is_empty());
+}
+
+#[test]
+fn scoped_stop_cannot_cancel_a_new_send_in_the_same_conversation() {
+    let state = coordination();
+    let old = state.lock().unwrap().begin_operation().unwrap();
+    state.lock().unwrap().stop_operation("chat", &old);
+    assert!(Reservation::claim(&state, "chat", None, &old).is_err());
+    let next = state.lock().unwrap().begin_operation().unwrap();
+    let reservation = Reservation::claim(&state, "chat", None, &next).unwrap();
+    state.lock().unwrap().stop_operation("chat", &old);
+    reservation.activate().unwrap();
+    assert!(reservation.check_cancelled().is_ok());
+    state.lock().unwrap().stop_operation("chat", &next);
+    assert!(reservation.check_cancelled().is_err());
+    drop(reservation);
+    assert!(state.lock().unwrap().active.is_empty());
+    assert!(state.lock().unwrap().unclaimed.is_empty());
+}
+
+#[test]
 fn preparing_send_excludes_send_retry_and_branch_until_guard_is_dropped() {
     let state = coordination();
     let send = Reservation::new(&state, "chat", None).unwrap();

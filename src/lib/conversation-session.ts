@@ -58,11 +58,13 @@ export function createConversationSession(
   });
   const finals = new Map<string, Message>();
   const promotions = new Map<string, string>();
+  const mutations = new Map<string, Promise<Conversation>>();
   let navigationRevision = 0;
   let selectionRevision = 0;
   let disposed = false;
   const snapshot = () => get(state);
   function upsert(conversation: Conversation) {
+    if (disposed || deleted.has(conversation.id)) return;
     navigationRevision++;
     state.update((s) => ({
       ...s,
@@ -216,6 +218,9 @@ export function createConversationSession(
       if (snapshot().selectedId === id) await open(id);
     },
     async ensureLatest(id: string) {
+      // A route change queued before Send must finish before generation snapshots
+      // its route. The UI locks further route changes for the logical send.
+      while (mutations.has(id)) await mutations.get(id)!.catch(() => {});
       if (snapshot().selectedId === id && snapshot().page.hasMoreAfter) await open(id);
     },
     newChat(input: StartChatInput): string {
@@ -233,6 +238,7 @@ export function createConversationSession(
       return chat.id;
     },
     async patch(id: string, patch: ConversationPatch) {
+      if (disposed || deleted.has(id)) throw new Error('Conversation was deleted or closed');
       const s = snapshot();
       if (s.pending.some((c) => c.id === id)) {
         state.update((s) => ({
@@ -241,23 +247,59 @@ export function createConversationSession(
         }));
         return snapshot().pending.find((c) => c.id === id)!;
       }
-      const previous = s.conversations.find((c) => c.id === id);
-      const optimistic = previous ? { ...previous, ...patch } : null;
-      navigationRevision++;
-      state.update((s) => ({
-        ...s,
-        conversations: s.conversations.map((c) => (c.id === id && optimistic ? optimistic : c)),
-      }));
-      try {
-        const conversation = await backend.updateConversation(id, patch);
-        if (!deleted.has(id)) upsert(conversation);
-        return conversation;
-      } catch (error) {
+      // Queue dispatch, not just acknowledgement reconciliation: SQLite write
+      // order must agree with caller order. Capture rollback state only when
+      // this mutation starts, after its predecessor has reconciled or failed.
+      const apply = async () => {
+        if (disposed || deleted.has(id)) throw new Error('Conversation was deleted or closed');
+        const previous = snapshot().conversations.find((c) => c.id === id);
+        const optimistic = previous ? { ...previous, ...patch } : null;
+        navigationRevision++;
         state.update((s) => ({
           ...s,
-          conversations: s.conversations.map((c) => (c === optimistic && previous ? previous : c)),
+          conversations: s.conversations.map((c) => (c.id === id && optimistic ? optimistic : c)),
         }));
-        throw error;
+        try {
+          const conversation = await backend.updateConversation(id, patch);
+          // Stream completion can reconcile a newer row while this IPC result
+          // is in transit. Only this patch's supplied fields belong to its ack.
+          const current = snapshot().conversations.find((c) => c.id === id);
+          const fields: Partial<Conversation> = {};
+          for (const key of Object.keys(patch) as (keyof ConversationPatch)[])
+            if (patch[key] !== undefined) Object.assign(fields, { [key]: conversation[key] });
+          upsert(
+            current
+              ? {
+                  ...current,
+                  ...fields,
+                  updatedAt:
+                    current.updatedAt > conversation.updatedAt
+                      ? current.updatedAt
+                      : conversation.updatedAt,
+                }
+              : conversation,
+          );
+          return conversation;
+        } catch (error) {
+          if (!disposed && !deleted.has(id)) {
+            navigationRevision++;
+            state.update((s) => ({
+              ...s,
+              conversations: s.conversations.map((c) =>
+                c === optimistic && previous ? previous : c,
+              ),
+            }));
+          }
+          throw error;
+        }
+      };
+      const predecessor = mutations.get(id);
+      const result = predecessor ? predecessor.then(apply, apply) : apply();
+      mutations.set(id, result);
+      try {
+        return await result;
+      } finally {
+        if (mutations.get(id) === result) mutations.delete(id);
       }
     },
     async remove(id: string) {
@@ -283,6 +325,8 @@ export function createConversationSession(
         pending: s.pending.filter((c) => c.id !== id),
       }));
       for (const [key, message] of finals) if (message.conversationId === id) finals.delete(key);
+      for (const [pendingId, savedId] of promotions)
+        if (savedId === id) promotions.delete(pendingId);
       if (snapshot().selectedId === id) clearSelection();
     },
     async branch(id: string, messageId: string, editedContent?: string) {
@@ -405,6 +449,8 @@ export function createConversationSession(
       selectionRevision++;
       navigationRevision++;
       finals.clear();
+      promotions.clear();
+      mutations.clear();
     },
   };
 }

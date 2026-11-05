@@ -106,11 +106,18 @@ struct Entry {
     done: watch::Receiver<bool>,
     assistant_id: Option<String>,
     phase: Phase,
+    operation_id: Option<String>,
 }
+
+const MAX_UNCLAIMED_OPERATIONS: usize = 128;
+const OPERATION_LIFETIME: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Default)]
 pub(crate) struct Generations {
     active: HashMap<String, Entry>,
+    // Presence grants permission to reserve once. Stop removes permission;
+    // missing or expired identities fail closed, so no tombstone is needed.
+    unclaimed: HashMap<String, std::time::Instant>,
     pub(crate) deleting: HashMap<String, usize>,
     deleting_assistants: HashMap<String, usize>,
 }
@@ -118,6 +125,30 @@ pub(crate) struct Generations {
 type Coordination = std::sync::Arc<std::sync::Mutex<Generations>>;
 
 impl Generations {
+    pub(crate) fn begin_operation(&mut self) -> AppResult<String> {
+        self.unclaimed
+            .retain(|_, expires| *expires > std::time::Instant::now());
+        if self.unclaimed.len() >= MAX_UNCLAIMED_OPERATIONS {
+            return Err("Too many pending chat operations".into());
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.unclaimed
+            .insert(id.clone(), std::time::Instant::now() + OPERATION_LIFETIME);
+        Ok(id)
+    }
+    pub(crate) fn release_operation(&mut self, operation_id: &str) {
+        self.unclaimed.remove(operation_id);
+    }
+    pub(crate) fn stop_operation(&mut self, id: &str, operation_id: &str) {
+        self.release_operation(operation_id);
+        if let Some(entry) = self
+            .active
+            .get(id)
+            .filter(|entry| entry.operation_id.as_deref() == Some(operation_id))
+        {
+            let _ = entry.cancel.send(true);
+        }
+    }
     fn reserve(
         &mut self,
         id: &str,
@@ -141,6 +172,7 @@ impl Generations {
                 done,
                 assistant_id: assistant_id.map(str::to_owned),
                 phase: Phase::Preparing,
+                operation_id: None,
             },
         );
         Ok((receiver, finished))
@@ -149,6 +181,7 @@ impl Generations {
     fn register(&mut self, id: &str) -> AppResult<(watch::Receiver<bool>, watch::Sender<bool>)> {
         self.reserve(id, None)
     }
+    #[cfg(test)]
     pub(crate) fn stop(&self, id: &str) {
         if let Some(entry) = self.active.get(id) {
             let _ = entry.cancel.send(true);
@@ -166,6 +199,30 @@ pub(crate) struct Reservation {
     finished: watch::Sender<bool>,
 }
 impl Reservation {
+    pub(crate) fn claim(
+        generations: &Coordination,
+        id: &str,
+        assistant: Option<&str>,
+        operation_id: &str,
+    ) -> AppResult<Self> {
+        let mut state = generations.lock().map_err(|_| "Generation state failed")?;
+        let expires = state.unclaimed.remove(operation_id).ok_or("Cancelled")?;
+        if expires <= std::time::Instant::now() {
+            return Err("Cancelled".into());
+        }
+        let (cancel, finished) = state.reserve(id, assistant)?;
+        state
+            .active
+            .get_mut(id)
+            .expect("new reservation")
+            .operation_id = Some(operation_id.into());
+        Ok(Self {
+            generations: generations.clone(),
+            id: id.into(),
+            cancel,
+            finished,
+        })
+    }
     pub(crate) fn id(&self) -> &str {
         &self.id
     }

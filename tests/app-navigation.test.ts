@@ -34,6 +34,8 @@ vi.mock('../src/lib/api', () => ({
     startChat: vi.fn(),
     send: vi.fn(),
     stop: vi.fn(),
+    beginOperation: vi.fn(),
+    releaseOperation: vi.fn(),
     updateConversation: vi.fn(),
   },
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
@@ -118,6 +120,8 @@ beforeEach(() => {
   vi.mocked(api.refreshModels).mockImplementation(() => api.models());
   localStorage.clear();
   vi.clearAllMocks();
+  vi.mocked(api.beginOperation).mockImplementation(async () => crypto.randomUUID());
+  vi.mocked(api.releaseOperation).mockResolvedValue();
   vi.mocked(api.updateConversation).mockReset();
   vi.mocked(api.settings).mockResolvedValue({
     personalInstructions: '',
@@ -510,7 +514,7 @@ test('Stop follows the selected conversation stream and completion restores Send
   expect(screen.getByRole('button', { name: /^Choose model:/ })).toHaveProperty('disabled', false);
   await user.click(screen.getByRole('button', { name: /^Existing chat/ }));
   await user.click(await screen.findByRole('button', { name: 'Stop', exact: true }));
-  expect(api.stop).toHaveBeenCalledExactlyOnceWith(existing.id);
+  expect(api.stop).toHaveBeenCalledExactlyOnceWith(existing.id, expect.any(String));
 
   // Cancellation remains active until the backend publishes its terminal event.
   expect(screen.getByRole('button', { name: 'Stop', exact: true })).toBeTruthy();

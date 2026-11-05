@@ -25,22 +25,46 @@ export function createGenerationController(
   const completed = new Set<string>();
   const deleted = new Set<string>();
   const phases = writable(new Map<string, SendPhase>());
-  type Operation = { id: string; cancelled: boolean; done: Promise<void>; cleanupError?: unknown };
+  type Operation = {
+    id: string;
+    draftId: string;
+    nativeId?: string;
+    cancelled: boolean;
+    acknowledged: boolean;
+    terminal: boolean;
+    done: Promise<void>;
+    cleanupError?: unknown;
+  };
   const operations = new Map<string, Operation>();
-  const stopped = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let unlisten: (() => void) | undefined;
   const phase = (id: string, value: SendPhase) =>
-    phases.update((old) => new Map(old).set(id, value));
+    phases.update((old) => {
+      if (disposed) return old;
+      const next = new Map(old).set(id, value);
+      // Retain current lifecycles; bound historical terminal UI entries only.
+      for (const [key, state] of next) {
+        if (next.size <= 256) break;
+        if (['idle', 'error'].includes(state) && !operations.has(key)) next.delete(key);
+      }
+      return next;
+    });
+  function release(operation: Operation) {
+    // Completion may beat the send acknowledgement. Keep cancellation evidence
+    // until both paths have finished consulting it.
+    if (!operation.acknowledged || !operation.terminal) return;
+    for (const id of [operation.id, operation.draftId])
+      if (operations.get(id) === operation) operations.delete(id);
+  }
   async function stop(id: string) {
     const operation = operations.get(id);
-    if (operation) operation.cancelled = true;
-    const target = operation?.id ?? id;
-    stopped.add(target);
-    // Ingestion has no backend reservation yet; the local cancellation flag is
-    // checked after each bounded upload and before any start/send IPC.
-    if (get(phases).get(target) !== 'preparing_attachments') await api.stop(target);
+    if (!operation) return;
+    operation.cancelled = true;
+    // Before permit acknowledgement cancellation is local: dispatch checks it
+    // before using the returned permit. Afterwards Stop invalidates that exact
+    // permit or signals its claimed reservation, regardless of command ordering.
+    if (operation.nativeId) await api.stop(operation.id, operation.nativeId);
   }
   async function cancelAndWait(id: string) {
     const operation = operations.get(id);
@@ -48,11 +72,26 @@ export function createGenerationController(
     if (operation || (current && !['idle', 'error'].includes(current))) await stop(id);
     await operation?.done;
     if (operation?.cleanupError) throw operation.cleanupError;
+    if (operation && deleted.has(id)) {
+      operation.terminal = true;
+      phase(id, 'idle');
+      release(operation);
+    }
   }
   async function receive({ payload }: { payload: StreamEvent }) {
-    if (disposed || deleted.has(payload.conversationId) || completed.has(payload.messageId)) return;
+    if (disposed) return;
+    if (deleted.has(payload.conversationId)) {
+      const operation = operations.get(payload.conversationId);
+      if (payload.done && operation) {
+        operation.terminal = true;
+        release(operation);
+      }
+      return;
+    }
+    if (completed.has(payload.messageId)) return;
     if (payload.done) {
       completed.add(payload.messageId);
+      const operation = operations.get(payload.conversationId);
       phase(payload.conversationId, 'finalising');
       flush();
       let failed = false;
@@ -65,14 +104,16 @@ export function createGenerationController(
         streams.delete(payload.conversationId);
         phase(
           payload.conversationId,
-          failed ||
-            (payload.error &&
-              !(stopped.has(payload.conversationId) && isCancellationError(payload.error)))
+          failed || (payload.error && !(operation?.cancelled && isCancellationError(payload.error)))
             ? 'error'
             : 'idle',
         );
         // Late send acknowledgements consult this set. Bound old terminal IDs.
         if (completed.size > 256) completed.delete(completed.values().next().value!);
+        if (operation) {
+          operation.terminal = true;
+          release(operation);
+        }
       }
       if (!failed && !disposed) settled();
     } else {
@@ -93,7 +134,7 @@ export function createGenerationController(
     phase,
     stop,
     cancelAndWait,
-    wasStopped: (id: string) => stopped.has(id),
+    wasStopped: (id: string) => operations.get(id)?.cancelled ?? false,
     /** Own the send lifecycle alongside stream finalisation. Session mutations
      * are delegated to its sole owner; the caller only supplies draft/UI hooks. */
     async send(
@@ -116,26 +157,49 @@ export function createGenerationController(
       },
     ) {
       const existing = get(phases).get(input.id);
-      if (disposed || deleted.has(input.id) || (existing && !['idle', 'error'].includes(existing)))
+      if (
+        disposed ||
+        deleted.has(input.id) ||
+        operations.has(input.id) ||
+        (existing && !['idle', 'error'].includes(existing))
+      )
         return false;
       let id = input.id;
       const draftId = id;
       let started = false;
       let committed = false;
+      let accepted = false;
       let terminalPhase: SendPhase | undefined;
       let finish!: () => void;
       const operation: Operation = {
         id,
+        draftId,
         cancelled: false,
+        acknowledged: false,
+        terminal: false,
         done: new Promise<void>((resolve) => {
           finish = resolve;
         }),
       };
       operations.set(id, operation);
-      stopped.delete(id);
       const checkCancelled = () => {
         if (operation.cancelled || deleted.has(draftId) || deleted.has(id) || disposed)
           throw new Error('Cancelled');
+      };
+      const dispatch = async <T>(request: (operationId: string) => Promise<T>): Promise<T> => {
+        operation.nativeId = undefined;
+        const operationId = await api.beginOperation();
+        operation.nativeId = operationId;
+        try {
+          checkCancelled();
+          return await request(operationId);
+        } finally {
+          // Claimed permits are owned and released by Reservation. This also
+          // covers local cancellation and native argument/preflight failures.
+          await api
+            .releaseOperation(operationId)
+            .catch((error) => console.error('Operation permit cleanup failed', error));
+        }
       };
       const discardAcceptedStart = async (savedId: string) => {
         try {
@@ -160,19 +224,22 @@ export function createGenerationController(
         if (input.pending) {
           checkCancelled();
           const pending = input.pending;
-          const result = await api.startChat(
-            {
-              preparationId: draftId,
-              assistantId: pending.assistantId,
-              folderId: pending.folderId,
-              providerId: pending.providerId,
-              modelId: pending.modelId,
-              generationSettings: pending.generationSettings,
-              webMode: pending.webMode ?? 'off',
-            },
-            input.content,
-            attachmentIds,
-            ...(input.modes?.length ? [input.modes] : []),
+          const result = await dispatch((operationId) =>
+            api.startChat(
+              {
+                preparationId: draftId,
+                operationId,
+                assistantId: pending.assistantId,
+                folderId: pending.folderId,
+                providerId: pending.providerId,
+                modelId: pending.modelId,
+                generationSettings: pending.generationSettings,
+                webMode: pending.webMode ?? 'off',
+              },
+              input.content,
+              attachmentIds,
+              ...(input.modes?.length ? [input.modes] : []),
+            ),
           );
           // A stale native acknowledgement must never revive a discarded draft.
           // If acceptance won the cancellation race, compensate before the
@@ -204,15 +271,11 @@ export function createGenerationController(
           input.retry || started,
           started ? [] : attachmentIds,
         ] as const;
-        const result = await (input.activitySurfaceId
-          ? api.send(...args, modes, input.activitySurfaceId)
-          : modes.length
-            ? api.send(...args, modes)
-            : api.send(...args));
+        const result = await dispatch((operationId) =>
+          api.send(...args, modes, input.activitySurfaceId, operationId),
+        );
+        accepted = true;
         committed = true;
-        // Stop may have arrived before native dispatch installed its reservation.
-        // Re-signal an accepted send; the worker also checks before provider I/O.
-        if (operation.cancelled) await api.stop(id);
         if (!input.retry && !started) hooks.consumeDraft(draftId, input.files, input.sentText);
         if (!input.retry && !started) hooks.onAccepted?.();
         hooks.session.sent(id, result);
@@ -247,11 +310,12 @@ export function createGenerationController(
               .discardAttachments(ingested.map((a) => a.id))
               .catch((error) => console.error('Attachment cleanup failed', error));
         } finally {
-          if (operations.get(id) === operation) {
-            operations.delete(id);
-            if (terminalPhase) phase(id, terminalPhase);
+          operation.acknowledged = true;
+          if (terminalPhase) {
+            if (!accepted) operation.terminal = true;
+            phase(id, accepted && !operation.terminal ? 'generating' : terminalPhase);
           }
-          if (operations.get(draftId) === operation) operations.delete(draftId);
+          release(operation);
           finish();
         }
       }
@@ -267,6 +331,10 @@ export function createGenerationController(
       unlisten?.();
       if (timer) clearTimeout(timer);
       streams.clear();
+      operations.clear();
+      completed.clear();
+      deleted.clear();
+      phases.set(new Map());
     },
   };
 }

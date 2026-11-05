@@ -51,21 +51,22 @@ try {
         api.send = async (...args) => {
           if (fixture.blockSend) {
             await barrier();
-            if (fixture.cancelled) throw 'Cancelled';
           }
+          const result = await send(...args);
           fixture.providerCalls++;
-          return send(...args);
+          return result;
         };
         api.startChat = async (input, ...args) => {
           fixture.preparationId = input.preparationId;
+          const accepted = fixture.staleSuccess ? await startChat(input, ...args) : null;
           await barrier();
           if (fixture.cancelled && !fixture.staleSuccess) throw 'Cancelled';
-          return startChat(input, ...args);
+          return accepted ?? startChat(input, ...args);
         };
-        api.stop = async (id) => {
+        api.stop = async (id, operationId) => {
           fixture.stopped.push(id);
           fixture.cancelled = true;
-          return stop(id);
+          return stop(id, operationId);
         };
       });
       const navigate = async (name) => {

@@ -68,6 +68,8 @@ pub fn run() {
             commands::chat::quick_chat_route,
             commands::usage::usage_summary,
             commands::chat::send_chat,
+            commands::chat::begin_chat_operation,
+            commands::chat::release_chat_operation,
             commands::chat::stop_chat,
             commands::conversations::branch_conversation,
             commands::attachments::attachment_platform,

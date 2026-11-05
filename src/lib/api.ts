@@ -52,14 +52,22 @@ export const api = {
     invoke<Folder>('save_folder', { name, id }),
   deleteFolder: (id: string) => invoke<void>('delete_folder', { id }),
   conversations: () => invoke<Conversation[]>('list_conversations'),
+  beginOperation: () => invoke<string>('begin_chat_operation'),
+  releaseOperation: (operationId: string) =>
+    invoke<void>('release_chat_operation', { operationId }),
   startChat: (
-    { preparationId, ...input }: StartChatInput & { preparationId: string },
+    {
+      preparationId,
+      operationId,
+      ...input
+    }: StartChatInput & { preparationId: string; operationId: string },
     content: string,
     attachmentIds: string[] = [],
     requestModes: RequestMode[] = [],
   ) =>
     invoke<StartedChat>('start_chat', {
       preparationId,
+      operationId,
       input,
       content,
       ...(attachmentIds.length ? { attachmentIds } : {}),
@@ -104,17 +112,20 @@ export const api = {
     retry = false,
     attachmentIds: string[] = [],
     requestModes: RequestMode[] = [],
-    activitySurfaceId?: string,
+    activitySurfaceId: string | undefined,
+    operationId: string,
   ) =>
     invoke<SendResult>('send_chat', {
       conversationId,
+      operationId,
       content,
       retry,
       ...(attachmentIds.length ? { attachmentIds } : {}),
       ...(requestModes.length ? { requestModes } : {}),
       ...(activitySurfaceId ? { activitySurfaceId } : {}),
     }),
-  stop: (conversationId: string) => invoke<void>('stop_chat', { conversationId }),
+  stop: (conversationId: string, operationId: string) =>
+    invoke<void>('stop_chat', { conversationId, operationId }),
 };
 
 let androidPlatform: Promise<boolean> | undefined;

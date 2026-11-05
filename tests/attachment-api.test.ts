@@ -37,9 +37,13 @@ test('pending preparation identity crosses start_chat IPC separately from persis
     generationSettings: {},
     webMode: 'off' as const,
   };
-  await api.startChat({ ...input, preparationId: 'pending:frontend-identity' }, 'question');
+  await api.startChat(
+    { ...input, preparationId: 'pending:frontend-identity', operationId: 'operation' },
+    'question',
+  );
   expect(invoke).toHaveBeenCalledExactlyOnceWith('start_chat', {
     preparationId: 'pending:frontend-identity',
+    operationId: 'operation',
     input,
     content: 'question',
   });
@@ -105,9 +109,10 @@ test('unreadable browser File aborts local staging with an actionable error', as
 
 test('attachment IDs and branch identity use structured command arguments', async () => {
   const { api } = await import('../src/lib/api');
-  await api.send('chat', 'Question', false, ['a', 'b']);
+  await api.send('chat', 'Question', false, ['a', 'b'], [], undefined, 'operation');
   expect(invoke).toHaveBeenCalledWith('send_chat', {
     conversationId: 'chat',
+    operationId: 'operation',
     content: 'Question',
     retry: false,
     attachmentIds: ['a', 'b'],

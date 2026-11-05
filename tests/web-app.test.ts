@@ -36,6 +36,8 @@ vi.mock('../src/lib/api', () => ({
       'startChat',
       'send',
       'stop',
+      'beginOperation',
+      'releaseOperation',
       'updateConversation',
       'ingestAttachment',
       'discardAttachments',
@@ -61,6 +63,8 @@ const userMessage = (conversationId: string): Message => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(api.beginOperation).mockImplementation(async () => crypto.randomUUID());
+  vi.mocked(api.releaseOperation).mockResolvedValue();
   vi.mocked(api.refreshModels).mockImplementation(() => api.models());
   localStorage.clear();
   conversations = [webConversation, offConversation].map((chat) => ({ ...chat }));
@@ -158,7 +162,15 @@ test('a lazy new chat persists its selected Auto mode only on first Send', async
       [],
     ),
   );
-  expect(api.send).toHaveBeenCalledWith(created.id, 'Latest documentation', true, []);
+  expect(api.send).toHaveBeenCalledWith(
+    created.id,
+    'Latest documentation',
+    true,
+    [],
+    [],
+    undefined,
+    expect.any(String),
+  );
 });
 
 test('choosing an incompatible model keeps Auto visible and blocks Send until explicitly Off', async () => {
@@ -215,7 +227,7 @@ test('real web stream status stays with its conversation, streams tokens and sha
   await screen.findByText('Reading sources…');
   await screen.findByText('Current answer');
   await u.click(screen.getByRole('button', { name: 'Stop', exact: true }));
-  expect(api.stop).toHaveBeenCalledWith(webConversation.id);
+  expect(api.stop).toHaveBeenCalledWith(webConversation.id, expect.any(String));
   vi.mocked(api.generationResult).mockResolvedValue({
     conversation: webConversation,
     message: { ...webMessage, id: 'streaming-answer' },
@@ -252,6 +264,9 @@ test('a PDF and Auto are submitted together without changing the web setting', a
       'Compare with the latest version online',
       false,
       ['pdf'],
+      [],
+      undefined,
+      expect.any(String),
     ),
   );
   expect(screen.getByRole('button', { name: 'Remove Web' })).toBeTruthy();
@@ -484,6 +499,8 @@ test('turn modes survive a failed preflight and are consumed only once native se
     false,
     [],
     ['study', 'visual'],
+    undefined,
+    expect.any(String),
   );
   expect(screen.getByRole('button', { name: 'Remove Web' })).toBeTruthy();
 });
@@ -557,6 +574,7 @@ test('activity answers use the ordinary visible send pipeline with Study only an
       [],
       ['study'],
       'learning-surface',
+      expect.any(String),
     ),
   );
   expect(screen.getByRole('textbox', { name: 'Message', exact: true })).toHaveProperty(

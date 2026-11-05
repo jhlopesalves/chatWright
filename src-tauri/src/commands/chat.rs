@@ -167,13 +167,20 @@ fn prepare_request(
 pub(crate) async fn start_chat(
     state: State<'_, AppState>,
     preparation_id: String,
+    operation_id: String,
     input: db::StartChatInput,
     content: String,
     attachment_ids: Option<Vec<String>>,
     request_modes: Option<Vec<RequestMode>>,
 ) -> AppResult<db::StartedChat> {
     let state = state.inner().clone();
-    let reservation = pending_reservation(&state, &preparation_id, input.assistant_id.as_deref())?;
+    validate_pending_identity(&preparation_id)?;
+    let reservation = Reservation::claim(
+        &state.generations,
+        &preparation_id,
+        input.assistant_id.as_deref(),
+        &operation_id,
+    )?;
     tauri::async_runtime::spawn_blocking(move || {
         start_prepared(
             &state,
@@ -188,11 +195,17 @@ pub(crate) async fn start_chat(
     .map_err(|e| e.to_string())?
 }
 
+#[cfg(test)]
 fn pending_reservation(
     state: &AppState,
     id: &str,
     assistant: Option<&str>,
 ) -> AppResult<Reservation> {
+    validate_pending_identity(id)?;
+    Reservation::new(&state.generations, id, assistant)
+}
+
+fn validate_pending_identity(id: &str) -> AppResult<()> {
     if id
         .strip_prefix("pending:")
         .and_then(|value| uuid::Uuid::parse_str(value).ok())
@@ -200,7 +213,7 @@ fn pending_reservation(
     {
         return Err("Invalid pending preparation identity".into());
     }
-    Reservation::new(&state.generations, id, assistant)
+    Ok(())
 }
 
 fn start_prepared(
@@ -289,6 +302,7 @@ pub(crate) async fn send_chat(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     conversation_id: String,
+    operation_id: String,
     content: String,
     retry: bool,
     attachment_ids: Option<Vec<String>>,
@@ -296,7 +310,7 @@ pub(crate) async fn send_chat(
     activity_surface_id: Option<String>,
 ) -> AppResult<SendResult> {
     let state = state.inner().clone();
-    let reservation = conversation_reservation(&state, &conversation_id)?;
+    let reservation = operation_reservation(&state, &conversation_id, &operation_id)?;
     tauri::async_runtime::spawn_blocking(move || {
         send_reserved(
             move |event| {
@@ -316,9 +330,20 @@ pub(crate) async fn send_chat(
     .map_err(|e| e.to_string())?
 }
 
-fn conversation_reservation(state: &AppState, id: &str) -> AppResult<Reservation> {
+fn operation_reservation(state: &AppState, id: &str, operation_id: &str) -> AppResult<Reservation> {
     let initial = db::get_conversation(&state.db, id)?;
-    Reservation::new(&state.generations, id, initial.assistant_id.as_deref())
+    Reservation::claim(
+        &state.generations,
+        id,
+        initial.assistant_id.as_deref(),
+        operation_id,
+    )
+}
+
+#[cfg(test)]
+fn conversation_reservation(state: &AppState, id: &str) -> AppResult<Reservation> {
+    let operation = state.generations.lock().unwrap().begin_operation()?;
+    operation_reservation(state, id, &operation)
 }
 
 #[cfg(test)]
@@ -589,12 +614,38 @@ fn send_reserved(
 }
 
 #[tauri::command]
-pub(crate) fn stop_chat(state: State<'_, AppState>, conversation_id: String) -> AppResult<()> {
+pub(crate) fn begin_chat_operation(state: State<'_, AppState>) -> AppResult<String> {
+    state
+        .generations
+        .lock()
+        .map_err(|_| "Generation state failed")?
+        .begin_operation()
+}
+
+#[tauri::command]
+pub(crate) fn release_chat_operation(
+    state: State<'_, AppState>,
+    operation_id: String,
+) -> AppResult<()> {
+    state
+        .generations
+        .lock()
+        .map_err(|_| "Generation state failed")?
+        .release_operation(&operation_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn stop_chat(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    operation_id: String,
+) -> AppResult<()> {
     state
         .generations
         .lock()
         .map_err(|_| "Generation state failed".to_string())?
-        .stop(&conversation_id);
+        .stop_operation(&conversation_id, &operation_id);
     Ok(())
 }
 
@@ -639,6 +690,71 @@ mod tests {
             generation_settings: serde_json::json!({}),
             web_mode: "off".into(),
         }
+    }
+
+    #[test]
+    fn stop_overtaking_native_reservation_prevents_turn_acceptance() {
+        let (state, root) = lifecycle_state();
+        let chat =
+            db::create_conversation(&state.db, None, Some(("openai", "gpt-6.1-sol"))).unwrap();
+        // Tripwire before worker spawn: even a broken cancellation path cannot
+        // dispatch to a live endpoint in this regression.
+        db::with_db(&state.db, |c| c.execute_batch("CREATE TRIGGER no_provider_dispatch BEFORE INSERT ON messages WHEN NEW.role='assistant' BEGIN SELECT RAISE(ABORT, 'provider dispatch tripwire'); END;")).unwrap();
+        let worker_state = state.clone();
+        let id = chat.id.clone();
+        let operation = state.generations.lock().unwrap().begin_operation().unwrap();
+        let worker_operation = operation.clone();
+        let (initiated, waiting) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            initiated.send(()).unwrap();
+            blocked.recv().unwrap();
+            let reservation = operation_reservation(&worker_state, &id, &worker_operation)?;
+            send_reserved(
+                |_| panic!("cancelled send dispatched"),
+                &worker_state,
+                reservation,
+                id,
+                "question".into(),
+                false,
+                None,
+                None,
+                None,
+            )
+        });
+        waiting.recv().unwrap();
+        state
+            .generations
+            .lock()
+            .unwrap()
+            .stop_operation(&chat.id, &operation);
+        release.send(()).unwrap();
+        assert_eq!(worker.join().unwrap().err().as_deref(), Some("Cancelled"));
+        assert!(db::list_messages(&state.db, &chat.id).unwrap().is_empty());
+        let next = state.generations.lock().unwrap().begin_operation().unwrap();
+        // Even a late duplicate Stop cannot touch the subsequent operation.
+        state
+            .generations
+            .lock()
+            .unwrap()
+            .stop_operation(&chat.id, &operation);
+        let reservation = operation_reservation(&state, &chat.id, &next).unwrap();
+        assert!(reservation.check_cancelled().is_ok());
+        let result = send_reserved(
+            |_| panic!("tripwire must prevent provider dispatch"),
+            &state,
+            reservation,
+            chat.id.clone(),
+            "again".into(),
+            false,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(result.err().as_deref(), Some("provider dispatch tripwire"));
+        assert!(Reservation::new(&state.generations, &chat.id, None).is_ok());
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Install on the worker thread only; unrelated tests and sends cannot see it.

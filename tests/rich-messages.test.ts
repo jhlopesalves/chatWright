@@ -30,6 +30,8 @@ vi.mock('../src/lib/api', () => ({
       'startChat',
       'send',
       'stop',
+      'beginOperation',
+      'releaseOperation',
       'updateConversation',
       'ingestAttachment',
       'discardAttachments',
@@ -137,6 +139,8 @@ const user = () => userEvent.setup({ applyAccept: false });
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(api.beginOperation).mockImplementation(async () => crypto.randomUUID());
+  vi.mocked(api.releaseOperation).mockResolvedValue();
   vi.mocked(api.refreshModels).mockImplementation(() => api.models());
   localStorage.clear();
   vi.stubGlobal(
@@ -347,7 +351,7 @@ test('an attachment-only first send commits IDs and renders the sent file withou
     ),
   );
   expect(api.ingestAttachment).toHaveBeenCalledWith(file);
-  expect(api.send).toHaveBeenCalledWith('new', '', true, []);
+  expect(api.send).toHaveBeenCalledWith('new', '', true, [], [], undefined, expect.any(String));
   expect(await screen.findByLabelText('Message attachments')).toHaveProperty(
     'textContent',
     expect.stringContaining('notes.txt'),
@@ -365,7 +369,15 @@ test('existing conversation send passes ingested IDs; preflight failure discards
   await u.upload(fileInput(), new File(['exact'], 'notes.txt', { type: 'text/plain' }));
   await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
   await waitFor(() => expect(api.discardAttachments).toHaveBeenCalledWith([attachment.id]));
-  expect(api.send).toHaveBeenCalledWith(source.id, 'Question', false, [attachment.id]);
+  expect(api.send).toHaveBeenCalledWith(
+    source.id,
+    'Question',
+    false,
+    [attachment.id],
+    [],
+    undefined,
+    expect.any(String),
+  );
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty('value', 'Question');
   expect(screen.getByText('notes.txt')).toBeTruthy();
 });
@@ -596,7 +608,17 @@ test('regeneration retries a copied user prefix with persisted attachments and p
   await screen.findByText('original answer', { selector: '.markdown p' });
   await u.type(screen.getByRole('textbox', { name: 'Message' }), 'Unsent follow-up');
   await u.click(screen.getByRole('button', { name: 'Regenerate response' }));
-  await waitFor(() => expect(api.send).toHaveBeenCalledExactlyOnceWith(branch.id, '', true, []));
+  await waitFor(() =>
+    expect(api.send).toHaveBeenCalledExactlyOnceWith(
+      branch.id,
+      '',
+      true,
+      [],
+      [],
+      undefined,
+      expect.any(String),
+    ),
+  );
   expect(api.branch).toHaveBeenCalledExactlyOnceWith(source.id, prompt.id);
   expect(api.startChat).not.toHaveBeenCalled();
   expect(api.ingestAttachment).not.toHaveBeenCalled();
@@ -725,7 +747,15 @@ test('pasted image uses normal ingestion/send, reloads persisted, and never repe
   await pasteImages([new File(['png'], 'image.png', { type: 'image/png' })]);
   await u.click(screen.getByRole('button', { name: 'Send', exact: true }));
   await waitFor(() =>
-    expect(api.send).toHaveBeenCalledWith(source.id, 'Describe', false, [image.id]),
+    expect(api.send).toHaveBeenCalledWith(
+      source.id,
+      'Describe',
+      false,
+      [image.id],
+      [],
+      undefined,
+      expect.any(String),
+    ),
   );
   expect(vi.mocked(api.ingestAttachment).mock.calls[0][0]).toHaveProperty('type', 'image/png');
   expect(screen.queryByLabelText('Draft attachments')).toBeNull();
@@ -831,7 +861,17 @@ test('Ctrl+Enter edits through the native branch contract then retries the persi
   const editor = screen.getByRole('textbox', { name: 'Edit user message' });
   await fireEvent.input(editor, { target: { value: edited.content } });
   await u.keyboard('{Control>}{Enter}{/Control}');
-  await waitFor(() => expect(api.send).toHaveBeenCalledWith(branch.id, '', true, []));
+  await waitFor(() =>
+    expect(api.send).toHaveBeenCalledWith(
+      branch.id,
+      '',
+      true,
+      [],
+      [],
+      undefined,
+      expect.any(String),
+    ),
+  );
   expect(api.branch).toHaveBeenCalledExactlyOnceWith(source.id, 'edit-me', edited.content);
   expect(api.ingestAttachment).not.toHaveBeenCalled();
   expect(screen.queryByText('old-answer', { selector: '.markdown p' })).toBeNull();

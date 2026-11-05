@@ -16,6 +16,24 @@ The first-conversation transaction allocates an independent persisted ID, and
 promotion from the pending workspace to that ID is explicit. Existing sends also
 reserve their conversation before queueing preparation.
 
+Before each native start/send dispatch the frontend awaits a one-use operation
+permit, then rechecks its logical send's cancellation flag. Tauri schedules async
+commands independently, so invocation order alone cannot guarantee that reservation
+precedes Stop. Stop invalidates that exact permit under the reservation mutex, or
+signals the reservation that already claimed it. A delayed command with a missing,
+used or expired permit returns `Cancelled` before preparation or provider execution.
+Old Stop commands cannot affect a new permit in the same conversation. Pending
+start and promoted send use separate permits within the same frontend lifecycle;
+conversation identities still own persistence, deletion barriers and event routing.
+
+Claim consumes a permit atomically with reservation installation. Frontend dispatch
+cleanup releases unclaimed permits on every exit. Unused permits are capped at 128
+and expire after five minutes as a fail-closed fallback for an abandoned renderer;
+expired entries are reclaimed on the next permit allocation. Cancellation stores no
+tombstones. The frontend retains its operation until both the send acknowledgement
+and stream reconciliation finish, or deletion explicitly suppresses reconciliation.
+Terminal phase history is bounded, and settled patch queues release their entries.
+
 Preparation validates the complete request before inserting a new user message or
 assistant placeholder. An error drops the reservation. A successful preparation
 transitions from Preparing to Active under a short lock; the async provider worker
@@ -64,6 +82,17 @@ assignment is preserved, while explicit null removes it. `quick_chat_route` is
 best-effort convenience state after an ordinary chat creation or patch. Failure to
 remember it cannot change the acknowledgement of an authoritative conversation
 mutation that has already committed.
+
+The session serialises patch dispatch and acknowledgement per conversation. Each
+patch applies its optimistic state when it reaches the queue head, then reconciles
+or rolls back before the next patch captures its baseline. Other conversations have
+independent queues. Deleted or disposed sessions reject queued dispatch and ignore
+late acknowledgements; patch completion never changes selection or history. Send
+waits for prior patches to settle before preparing its route, so a queued model
+change cannot execute after generation has begun.
+Patch acknowledgements reconcile their supplied fields only, preserving unrelated
+conversation fields already updated by stream completion while the IPC result was
+in transit.
 
 The current conversation's provider/model picker is unavailable throughout attachment
 preparation, sending, generation and finalisation, including its keyboard entry point.

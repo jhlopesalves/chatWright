@@ -30,6 +30,8 @@ vi.mock('../src/lib/api', () => ({
       'refreshModels',
       'send',
       'stop',
+      'beginOperation',
+      'releaseOperation',
       'generationResult',
     ].map((name) => [name, vi.fn()]),
   ),
@@ -39,6 +41,8 @@ const conversation = { ...webConversation, title: 'Saved conversation' };
 const sameProviderModel = { ...webModel, id: 'second-router', name: 'Second router model' };
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.beginOperation).mockImplementation(async () => crypto.randomUUID());
+  vi.mocked(api.releaseOperation).mockResolvedValue();
   localStorage.clear();
   vi.mocked(api.settings).mockResolvedValue(webSettings);
   vi.mocked(api.assistants).mockResolvedValue([]);
