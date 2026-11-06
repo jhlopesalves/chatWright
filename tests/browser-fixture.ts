@@ -23,6 +23,7 @@ import { explainerFixtures } from './explainer-fixtures';
 import { visualLayoutFixtures } from './visual-layout-fixtures';
 import type { RequestMode } from '../src/lib/types';
 import { artifactQaMessages } from './artifact-fixtures';
+import { visualFoundationsUsage } from './visual-foundations-fixtures';
 const began = performance.now();
 markStartup('modules-ready');
 const query = new URLSearchParams(location.search);
@@ -42,6 +43,9 @@ const historyNavigation = query.get('navigation') === 'history';
 const personalNavigation = query.get('navigation') === 'personal';
 const longLabels = query.get('labels') === 'long';
 const theme = query.get('theme') as 'light' | 'dark' | 'system' | null;
+const usageFixture = query.has('usage')
+  ? visualFoundationsUsage(query.get('usage') === 'long' ? 18 : 2)
+  : webUsage;
 applyAppearance({ ...loadAppearance(), ...(theme ? { theme } : {}) });
 if (theme)
   localStorage.setItem(
@@ -465,6 +469,22 @@ const fixtureModels: Model[] = [
 ];
 if (query.get('privacy') === 'true')
   fixtureModels.push({ ...webModel, id: 'second-router', name: 'Second router model' });
+if (query.get('catalogue') === 'full') {
+  for (const model of fixtureModels) {
+    model.metadata = {
+      ...model.metadata,
+      pricing: { prompt: '0.000002', completion: '0.00001', input: 2, output: 10 },
+    };
+  }
+  fixtureModels.push(
+    ...Array.from({ length: 16 }, (_, index): Model => ({
+      ...fixtureModels[index % 2],
+      id: `fixture-model-${index}`,
+      name: `Research model ${index + 1} with extended context`,
+    })),
+    { ...fixtureModels[1], id: 'fixture-unverified', responsesCompatible: false },
+  );
+}
 const updates = {
   settings: async () => ({
     ...webSettings,
@@ -486,7 +506,7 @@ const updates = {
   quickChatRoute: async () => ['openrouter', webModel.id] as ['openrouter', string],
   conversations: async () => [...conversations],
   messagePage: async (id: string, input = {}) => historyPage(histories.get(id) ?? [], input),
-  usage: async () => webUsage,
+  usage: async () => usageFixture,
   refreshModels: async (providerId) =>
     fixtureModels.filter((model) => model.providerId === providerId),
   generationResult: async (id: string, messageId: string) => ({

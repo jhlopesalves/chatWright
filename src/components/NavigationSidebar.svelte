@@ -236,6 +236,8 @@
       });
   }
   function onKeydown(event: KeyboardEvent) {
+    // A modal owns keyboard input while this drawer or its app shell is inert.
+    if (navigationElement?.closest('[inert]')) return;
     if (drawerOpen && window.matchMedia?.('(max-width: 700px)').matches) {
       if (event.key === 'Escape') {
         event.preventDefault();

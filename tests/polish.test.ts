@@ -309,6 +309,15 @@ test('dashboard shows cache breakdowns, estimates, unknown costs and budget prog
   expect(screen.getByText('Cached input')).toBeTruthy();
   expect(screen.getByText('4,000')).toBeTruthy();
   expect(screen.getByText('Cache-write input')).toBeTruthy();
+  const input = within(screen.getByRole('region', { name: 'Input tokens', exact: true }));
+  const output = within(screen.getByRole('region', { name: 'Output tokens', exact: true }));
+  expect(input.getByText('10,000')).toBeTruthy();
+  expect(input.getByText('Cached input').tagName).toBe('DT');
+  expect(input.getByText('Cache-write input').tagName).toBe('DT');
+  expect(input.queryByText('Reasoning')).toBeNull();
+  expect(output.getByText('2,000')).toBeTruthy();
+  expect(output.getByText('Reasoning').tagName).toBe('DT');
+  expect(output.queryByText('Cached input')).toBeNull();
   expect(screen.getByText('49% used')).toBeTruthy();
   expect((screen.getByRole('progressbar') as HTMLProgressElement).value).toBeCloseTo(49.4);
   expect(screen.getByText(/Budget view is incomplete/)).toBeTruthy();
@@ -320,6 +329,27 @@ test('dashboard shows cache breakdowns, estimates, unknown costs and budget prog
   await user.click(screen.getByRole('button', { name: 'Today', exact: true }));
   expect(screen.getByText('No completed responses in this scope.')).toBeTruthy();
   expect(document.body.textContent).not.toContain('(UTC)');
+});
+
+test('token subdivisions are omitted when absent without hiding input and output totals', () => {
+  const empty = {
+    ...usage,
+    reasoningTokens: 0,
+    cachedInputTokens: 0,
+    cacheWriteInputTokens: 0,
+  };
+  render(UsagePanel, {
+    conversation: empty,
+    day: empty,
+    month: empty,
+    budget: null,
+    onClose: vi.fn(),
+  });
+  for (const name of ['Input tokens', 'Output tokens']) {
+    const group = screen.getByRole('region', { name, exact: true });
+    expect(group.querySelector('strong')).toBeTruthy();
+    expect(group.querySelector('dl')).toBeNull();
+  }
 });
 
 test('zero budget is defined without division by zero', () => {

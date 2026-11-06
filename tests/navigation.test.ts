@@ -216,6 +216,22 @@ test('secondary history, search and archive use the same sidebar with quiet init
   expect(api.search).toHaveBeenLastCalledWith('Old', true, 50);
 });
 
+test('an inert drawer leaves Escape and focus trapping to the overlaid modal', async () => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: true })),
+  );
+  const { onClose } = showSidebar('shared', true);
+  const navigation = screen.getByLabelText('Navigation');
+  const shell = navigation.parentElement!;
+  shell.setAttribute('inert', '');
+  await fireEvent.keyDown(window, { key: 'Escape' });
+  expect(onClose).not.toHaveBeenCalled();
+  shell.removeAttribute('inert');
+  await fireEvent.keyDown(window, { key: 'Escape' });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
 test('mobile drawer uses the same navigation controls and selection callback', async () => {
   const user = userEvent.setup();
   const actions = showSidebar(null, true);

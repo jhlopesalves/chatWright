@@ -8,6 +8,7 @@
   export let initialFocus: 'control' | 'dialog' = 'control';
   export let showFooter = true;
   export let settingsLayout = false;
+  export let usageLayout = false;
   let dialog: HTMLDivElement;
   let previousFocus: HTMLElement | null = null;
   let confirmDiscard = false;
@@ -130,6 +131,7 @@
     bind:this={dialog}
     class:wide
     class:settings-dialog={settingsLayout}
+    class:usage-dialog={usageLayout}
     class="dialog"
     role="dialog"
     tabindex="-1"

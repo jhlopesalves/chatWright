@@ -31,10 +31,13 @@
 .artifact-heading h2 {
   margin: 0;
   font-size: var(--text-title);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .artifact-toolbar {
   padding: 0 var(--space-4) var(--space-3);
   flex-wrap: wrap;
+  gap: var(--space-3);
 }
 .artifact-tabs {
   display: flex;
@@ -54,10 +57,13 @@
 .artifact-tabs button[aria-selected='true'] {
   background: var(--color-selected);
   color: var(--color-text-primary);
+  font-weight: var(--weight-semibold);
 }
 .artifact-sandbox-note {
   margin: 0;
   padding: 0 var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+  line-height: 1.5;
 }
 .artifact-error {
   margin: 0;
@@ -70,6 +76,27 @@
 }
 .artifact-view[hidden] {
   display: none;
+}
+.artifact-preview {
+  display: grid;
+  background: var(--color-surface-subtle);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.artifact-empty {
+  align-self: center;
+  justify-self: center;
+  max-width: 340px;
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+}
+.artifact-empty h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-title);
+}
+.artifact-empty p {
+  margin: 0;
+  line-height: 1.6;
 }
 .artifact-preview iframe {
   display: block;

@@ -132,6 +132,32 @@
   function outside(event: PointerEvent) {
     if (open && !picker?.contains(event.target as Node)) close();
   }
+  /** Keep the catalogue inside its conversation pane and the visible viewport. */
+  function placePopover(node: HTMLDivElement) {
+    function place() {
+      const anchor = trigger.getBoundingClientRect();
+      const pane = trigger.closest('.chat-area')?.getBoundingClientRect();
+      const left = Math.max(8, (pane?.left ?? 0) + 8);
+      const right = Math.min(window.innerWidth - 8, (pane?.right ?? window.innerWidth) - 8);
+      const width = Math.min(520, Math.max(0, right - left));
+      node.style.width = `${width}px`;
+      node.style.left = `${Math.max(left, Math.min(anchor.left, right - width))}px`;
+      const below = window.innerHeight - anchor.bottom - 12;
+      const above = anchor.top - 12;
+      const upwards = below < 260 && above > below;
+      node.style.maxHeight = `${Math.max(0, Math.min(650, upwards ? above : below))}px`;
+      node.style.top = `${upwards ? anchor.top - node.offsetHeight - 4 : anchor.bottom + 4}px`;
+    }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return {
+      destroy() {
+        window.removeEventListener('resize', place);
+        window.removeEventListener('scroll', place, true);
+      },
+    };
+  }
 </script>
 
 <svelte:window onpointerdown={outside} />
@@ -157,6 +183,7 @@
       aria-label="Choose a model"
       onkeydown={keydown}
       tabindex="-1"
+      use:placePopover
     >
       <input
         bind:this={searchInput}
@@ -203,7 +230,7 @@
                   : ''}{model.metadata?.inputModalities?.includes('file')
                   ? ' · PDF'
                   : ''}{supportsWeb(model) ? ' · Web' : ''}</small
-              ><small
+              ><small class="model-row-price"
                 >{modelPrices(model)
                   .filter((price) => / (input|output)$/.test(price))
                   .join(' / ') || 'Pricing unverified'}</small

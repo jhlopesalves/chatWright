@@ -12,9 +12,6 @@
   .chat-header {
     padding-inline: var(--space-3);
   }
-  .model-popover {
-    width: min(480px, calc(100vw - 310px));
-  }
   .composer-wrap {
     padding-inline: var(--space-4);
   }
@@ -122,15 +119,10 @@
   .select-listbox [role='option'],
   .advanced-toggle,
   .settings-nav button,
+  .scope-switch button,
+  .dialog footer button,
   .conversation-menu button {
     min-height: var(--touch-target-size);
-  }
-  .model-popover {
-    position: fixed;
-    top: calc(112px + env(safe-area-inset-top));
-    left: var(--space-2);
-    width: calc(100vw - 2 * var(--space-2));
-    max-height: calc(100dvh - 136px - env(safe-area-inset-top));
   }
   .model-results {
     max-height: 40dvh;
@@ -183,12 +175,19 @@
   .dialog-body {
     padding: var(--space-4);
   }
+  .dialog.settings-dialog {
+    width: 100%;
+    height: calc(100dvh - var(--space-4));
+    min-height: 0;
+    max-height: calc(100dvh - var(--space-4));
+  }
   .generation-grid {
     grid-template-columns: 1fr;
   }
   .settings-layout {
     grid-template-columns: 1fr;
-    gap: var(--space-6);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--space-4);
   }
   .settings-nav {
     display: grid;
@@ -212,6 +211,26 @@
   }
   .toast-error {
     top: calc(var(--space-2) + env(safe-area-inset-top));
+  }
+}
+@media (max-width: 420px) {
+  .usage-token-groups {
+    grid-template-columns: 1fr;
+  }
+}
+/* Short landscape windows need one scroll owner to keep every category reachable. */
+@media (max-width: 700px) and (max-height: 540px) {
+  .settings-dialog .dialog-body {
+    overflow: auto;
+  }
+  .settings-layout {
+    flex: none;
+    min-height: 100%;
+    grid-template-rows: auto;
+  }
+  .settings-nav,
+  .settings-content {
+    overflow: visible;
   }
 }
 @media (prefers-reduced-motion: reduce) {

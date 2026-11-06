@@ -4,13 +4,13 @@
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
-  padding: 2px 2px 0;
+  padding: var(--space-1) 0 0;
 }
 .composer-selections {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-field);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -18,14 +18,14 @@
   flex: none;
 }
 .composer .capability-trigger {
-  width: 36px;
-  height: 36px;
+  width: var(--icon-control-size);
+  height: var(--icon-control-size);
   border: 1px solid var(--color-border-subtle);
   background: var(--color-surface);
   color: var(--color-text-secondary);
   border-radius: 50%;
 }
-.composer .capability-trigger:hover,
+.composer .capability-trigger:hover:not(:disabled),
 .composer .capability-trigger[aria-expanded='true'] {
   color: var(--color-text-primary);
   background: var(--color-hover);
@@ -88,25 +88,25 @@
   overflow: auto;
   z-index: 18;
   right: auto;
-  padding: 6px;
+  padding: var(--space-field);
+  overscroll-behavior: contain;
 }
 .capability-section {
-  margin: 8px 12px 4px;
-  font-size: 0.75rem;
+  margin: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
   color: var(--color-text-secondary);
 }
 .capability-menu [role='group'] + [role='group'] {
-  border-top: 1px solid var(--color-border-subtle);
-  padding-top: var(--space-1);
-  margin-top: var(--space-1);
+  margin-top: var(--space-3);
 }
 .capability-menu button {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) 16px;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   min-height: 54px;
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   text-align: left;
 }
 .capability-symbol {

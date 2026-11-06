@@ -167,10 +167,7 @@
       <button class="primary" type="button" onclick={run}>Run</button>
     </div>
   </div>
-  <p class="hint artifact-sandbox-note">
-    Choose Run to execute the current source. Sandboxed preview · external network access is
-    disabled
-  </p>
+  <p class="hint artifact-sandbox-note">Sandboxed preview · external network access is disabled.</p>
   {#if error}<p class="error small artifact-error" role="alert">{error}</p>{/if}
   <div
     class="artifact-view artifact-preview"
@@ -189,7 +186,10 @@
           allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
         ></iframe>
       {/key}{:else}
-      <p class="hint">Preview has not been run. Inspect the source in Code, then choose Run.</p>
+      <div class="artifact-empty">
+        <h3>Preview has not been run</h3>
+        <p class="hint">Review the source in Code, then choose Run to preview it.</p>
+      </div>
     {/if}
   </div>
   <div

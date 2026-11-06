@@ -26,10 +26,15 @@
 }
 .dialog.settings-dialog {
   width: min(760px, calc(100vw - 32px));
+  /* Section content and the optional save footer share one stable frame. */
+  height: clamp(560px, 80dvh, 680px);
+  min-height: min(560px, calc(100dvh - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
 }
 .dialog header,
 .dialog footer {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -58,6 +63,8 @@
 }
 .dialog-body {
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: var(--space-6);
   display: flex;
   flex-direction: column;
@@ -209,7 +216,14 @@
 .settings-layout {
   display: grid;
   grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--space-6);
+  flex: 1;
+  min-height: 0;
+}
+.settings-dialog .dialog-body {
+  flex: 1;
+  overflow: hidden;
 }
 .settings-history-actions {
   display: flex;
@@ -222,6 +236,9 @@
   flex-direction: column;
   align-self: start;
   gap: var(--space-1);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .settings-nav button,
 .scope-switch button {
@@ -250,14 +267,26 @@
 }
 .settings-nav button[aria-pressed='true'] {
   color: var(--color-text-primary);
-  background: var(--color-surface-subtle);
+  background: var(--color-selected);
   font-weight: var(--weight-medium);
+}
+.settings-nav button:focus-visible {
+  outline-offset: -2px;
 }
 .settings-content {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--space-field) var(--space-2) var(--space-2) var(--space-1);
+}
+/* Scroll the section rather than shrinking its fields to fit the frame. */
+.settings-content > * {
+  flex: none;
 }
 .settings-content h3,
 .settings-content p {
@@ -335,6 +364,9 @@
   text-align: center;
   flex: 1;
 }
+.usage-dialog .dialog-body {
+  gap: var(--space-6);
+}
 .usage-cost-card {
   background: var(--color-surface-subtle);
   border-radius: var(--radius-card);
@@ -362,13 +394,71 @@
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: var(--space-3);
 }
+.usage-token-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.usage-token-group,
+.usage-metrics > div {
+  min-width: 0;
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
 .usage-metrics > div {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 10px var(--space-3);
-  background: var(--color-app);
-  border-radius: var(--radius-card);
+  gap: var(--space-1);
+}
+.usage-token-group h3 {
+  color: var(--color-text-secondary);
+  font-size: var(--text-control);
+  font-weight: var(--weight-medium);
+}
+.usage-token-total {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-display);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.usage-token-details {
+  margin-top: var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border-structural);
+}
+.usage-token-details p {
+  margin: 0 0 var(--space-field);
+}
+.usage-token-details dl {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.usage-token-details dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-control);
+}
+.usage-token-details dt {
+  color: var(--color-text-secondary);
+}
+.usage-token-details dd {
+  margin: 0;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.usage-web {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.usage-web p {
+  margin: 0;
 }
 .usage-metrics span,
 .usage-metrics small {
@@ -379,6 +469,7 @@
   font-size: var(--text-heading);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .usage-budget {
   padding: 18px 0;
@@ -424,7 +515,7 @@
   margin: 0 0 var(--space-4);
 }
 .usage-model {
-  margin-bottom: 18px;
+  margin-bottom: var(--space-5);
 }
 .usage-model-heading {
   display: flex;

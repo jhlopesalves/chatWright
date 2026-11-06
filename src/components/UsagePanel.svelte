@@ -27,7 +27,7 @@
   }
 </script>
 
-<Dialog title="Usage and cost" wide {onClose}>
+<Dialog title="Usage and cost" wide usageLayout {onClose}>
   {#if error}<p class="error small" role="alert">{error}</p>{/if}
   <div class="scope-switch" role="group" aria-label="Usage scope">
     {#each [{ id: 'conversation', label: 'This conversation', data: conversation }, { id: 'day', label: 'Today', data: day }, { id: 'month', label: 'This month', data: month }] as option}
@@ -56,25 +56,41 @@
           incomplete.
         </p>{/if}
     </section>
-    <div class="usage-metrics" aria-label="Token usage for selected scope">
-      <div><span>Input tokens</span><strong>{selected.promptTokens.toLocaleString()}</strong></div>
-      <div>
-        <span>Output tokens</span><strong>{selected.completionTokens.toLocaleString()}</strong>
-      </div>
-      {#if selected.reasoningTokens > 0}<div>
-          <span>Reasoning</span><strong>{selected.reasoningTokens.toLocaleString()}</strong><small
-            >Within output</small
-          >
-        </div>{/if}
-      {#if selected.cachedInputTokens > 0}<div>
-          <span>Cached input</span><strong>{selected.cachedInputTokens.toLocaleString()}</strong
-          ><small>Within input</small>
-        </div>{/if}
-      {#if selected.cacheWriteInputTokens > 0}<div>
-          <span>Cache-write input</span><strong
-            >{selected.cacheWriteInputTokens.toLocaleString()}</strong
-          ><small>Within input</small>
-        </div>{/if}
+    <div class="usage-token-groups" aria-label="Token usage for selected scope">
+      <section class="usage-token-group" aria-label="Input tokens">
+        <h3>Input tokens</h3>
+        <strong class="usage-token-total">{selected.promptTokens.toLocaleString()}</strong>
+        {#if selected.cachedInputTokens > 0 || selected.cacheWriteInputTokens > 0}
+          <div class="usage-token-details">
+            <p class="hint">Within input</p>
+            <dl>
+              {#if selected.cachedInputTokens > 0}<div>
+                  <dt>Cached input</dt>
+                  <dd>{selected.cachedInputTokens.toLocaleString()}</dd>
+                </div>{/if}
+              {#if selected.cacheWriteInputTokens > 0}<div>
+                  <dt>Cache-write input</dt>
+                  <dd>{selected.cacheWriteInputTokens.toLocaleString()}</dd>
+                </div>{/if}
+            </dl>
+          </div>
+        {/if}
+      </section>
+      <section class="usage-token-group" aria-label="Output tokens">
+        <h3>Output tokens</h3>
+        <strong class="usage-token-total">{selected.completionTokens.toLocaleString()}</strong>
+        {#if selected.reasoningTokens > 0}
+          <div class="usage-token-details">
+            <p class="hint">Within output</p>
+            <dl>
+              <div>
+                <dt>Reasoning</dt>
+                <dd>{selected.reasoningTokens.toLocaleString()}</dd>
+              </div>
+            </dl>
+          </div>
+        {/if}
+      </section>
     </div>
     {#if (selected.webEnabledResponseCount ?? 0) > 0 || (selected.webResponseCount ?? 0) > 0}
       <section class="usage-web" aria-label="Web usage for selected scope">
