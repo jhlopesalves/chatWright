@@ -96,6 +96,8 @@ the maintained desktop and Android icon formats with
 `python design/chatwright/regenerate.py`, then validate their geometry, colour and
 transparency with `uv run tests/branding-icons.py`. The validation writes its
 inspection HTML and images under `.internal/test-results/branding/`.
+Use `python design/chatwright/regenerate.py --check` to verify the exports without
+replacing them. The generator normalises ICNS resource order for repeatable output.
 
 ## Data and security boundaries
 
