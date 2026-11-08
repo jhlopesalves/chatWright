@@ -10,7 +10,7 @@ the selected model.
 
 ## Development
 
-The development baseline is Node **22.23.3**, pnpm **10.17.1** and Rust **1.98.1**.
+The development baseline is Node **22.23.3**, pnpm **10.17.1** and Rust **1.99.0**.
 Node and Rust versions are recorded in `.nvmrc` and `rust-toolchain.toml`; pnpm is
 selected by the `packageManager` field. Install the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
