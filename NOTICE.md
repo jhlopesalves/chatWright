@@ -1,4 +1,4 @@
-# Font notices
+# Font and KaTeX notices
 
 ## Inter branding artwork
 
@@ -48,3 +48,11 @@ SHA-256 of bundled files in `src/assets/fonts/`:
 042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9  SourceSans3[wght].ttf
 39e3ab05ccd7cb94907c31005bb5bec1d5432f0b096a2b782976e217a540eb6c  SourceSans3-Italic[wght].ttf
 ```
+
+## KaTeX
+
+ChatWright bundles [KaTeX 0.19.0](https://github.com/KaTeX/KaTeX/tree/v0.19.0)
+and its math fonts. Copyright (c) 2013–2020 Khan Academy and other contributors.
+The MIT licence is included at
+[`public/third-party/katex/LICENSE`](public/third-party/katex/LICENSE) and copied
+by Vite to `dist/third-party/katex/LICENSE` for distribution with the application.
