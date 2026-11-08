@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ProductBrand from './components/ProductBrand.svelte';
   import { onMount, tick } from 'svelte';
   import { api, errorText } from './lib/api';
   import type {
@@ -912,7 +913,7 @@
       !currentSending &&
       (supportsWeb(selectedModel) || currentConversation.webMode === 'auto')}
   />{/if}
-{#if loading}<div class="loading">Opening Personal Chat…</div>{:else}
+{#if loading}<div class="loading">Opening ChatWright…</div>{:else}
   <div
     class="app-shell"
     class:sidebar-collapsed={sidebarCollapsed}
@@ -1094,8 +1095,8 @@
               ><Icon name="sidebar" /></button
             >
           {/if}
-          <h2>Choose a conversation</h2>
-          <p>Or start a new chat.</p>
+          <h2><ProductBrand /></h2>
+          <p>Choose a conversation or start a new chat.</p>
           <button class="primary" onclick={() => newConversation()}>New chat</button>
         </div>
       {/if}

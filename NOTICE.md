@@ -1,6 +1,6 @@
 # Bundled fonts
 
-Personal Chat bundles the unmodified Inter 4.1 variable font, including its italic
+ChatWright bundles the unmodified Inter 4.1 variable font, including its italic
 companion, from the [official Inter project](https://github.com/rsms/inter/tree/v4.1).
 The fonts are served locally; the application makes no font-network requests.
 

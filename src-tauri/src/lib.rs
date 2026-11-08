@@ -5,6 +5,8 @@ mod attachments;
 mod batch_c1_tests;
 #[cfg(test)]
 mod batch_c_tests;
+#[cfg(test)]
+mod branding_tests;
 mod commands;
 mod cost;
 mod db;

@@ -282,7 +282,7 @@ test('startup shell and local chat are usable while provider refresh remains unr
   );
   render(App);
   await screen.findByRole('button', { name: 'Remove Web' });
-  expect(screen.queryByText('Opening Personal Chat…')).toBeNull();
+  expect(screen.queryByText('Opening ChatWright…')).toBeNull();
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Message' }), 'Local draft');
   expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
     'disabled',

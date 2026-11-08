@@ -31,7 +31,7 @@ struct Text(String);
 impl Text {
     fn push(&mut self, value: &str) -> AppResult<()> {
         if self.0.len() + value.len() > limits().max_extraction_bytes {
-            return Err("Office extraction exceeds Personal Chat's 2 MiB extracted-text limit. The original file was not partially sent.".into());
+            return Err("Office extraction exceeds ChatWright's 2 MiB extracted-text limit. The original file was not partially sent.".into());
         }
         self.0.push_str(value);
         Ok(())
@@ -318,7 +318,7 @@ fn escaped(value: &str) -> String {
 }
 fn dimensions(row: u32, col: u32) -> AppResult<()> {
     if row >= MAX_ROWS || col >= MAX_COLS || (row as u64 + 1) * (col as u64 + 1) > MAX_CELLS {
-        return Err("Workbook worksheet dimensions exceed Personal Chat's cell limits".into());
+        return Err("Workbook worksheet dimensions exceed ChatWright's cell limits".into());
     }
     Ok(())
 }
@@ -337,7 +337,7 @@ fn sheet(
         dimensions(max_row, max_col)?;
         *total += (max_row as u64 + 1) * (max_col as u64 + 1);
         if *total > MAX_CELLS {
-            return Err("Workbook exceeds Personal Chat's total cell limit".into());
+            return Err("Workbook exceeds ChatWright's total cell limit".into());
         }
         for row in 0..=max_row {
             for col in 0..=max_col {
@@ -386,7 +386,7 @@ fn xlsx(bytes: &[u8], out: &mut Text) -> AppResult<usize> {
             };
             value_bytes += value.len();
             if value_bytes > limits().max_extraction_bytes {
-                return Err("Workbook extraction exceeds Personal Chat's 2 MiB extracted-text limit. The original file was not partially sent.".into());
+                return Err("Workbook extraction exceeds ChatWright's 2 MiB extracted-text limit. The original file was not partially sent.".into());
             }
             if cells.insert(cell.pos, value).is_some() {
                 return Err("Duplicate workbook cell".into());

@@ -32,6 +32,10 @@ calamine = "0.38.0"
 quick-xml = "0.42.0"
 cfb = "0.16.0"
 
+[dev-dependencies]
+# Test the actual Tauri path resolver without opening a native window or real data.
+tauri = { version = "2", features = ["test"] }
+
 [profile.dev]
 # Avoid Rust 1.98.1 incremental fingerprint ICEs involving reqwest/hyper.
 incremental = false

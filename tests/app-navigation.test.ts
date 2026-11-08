@@ -253,7 +253,7 @@ test('sidebar actions manage another chat without changing the selected conversa
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Other chat', exact: true })).toBeNull(),
   );
-  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Personal Chat' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'ChatWright' }));
   expect(document.querySelector('.chat-heading')?.textContent).toContain('Existing chat');
   await user.click(screen.getByRole('button', { name: 'Settings' }));
   await user.click(screen.getByRole('button', { name: 'Data & history' }));

@@ -189,7 +189,7 @@
       <p class="hint">
         {model.providerId === 'openrouter'
           ? 'Available controls come from current OpenRouter catalogue metadata, cached at the fetch time above.'
-          : "Available controls come from Personal Chat's verified OpenAI metadata registry."}
+          : "Available controls come from ChatWright's verified OpenAI metadata registry."}
       </p>
     {/if}
   </details>

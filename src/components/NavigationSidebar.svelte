@@ -3,6 +3,7 @@
   import { api, errorText } from '../lib/api';
   import type { SearchResult } from '../lib/types';
   import Icon from './Icon.svelte';
+  import ProductBrand from './ProductBrand.svelte';
   import type { Assistant, Conversation, ConversationAction, Folder } from '../lib/types';
   import { historyDateGroup } from '../lib/dates';
   import { isPersistedConversationId } from '../lib/navigation';
@@ -286,7 +287,7 @@
 >
   <div class="nav-head">
     {#if view === 'home'}
-      <h1 bind:this={homeHeading} tabindex="-1">Personal Chat</h1>
+      <h1 bind:this={homeHeading} tabindex="-1"><ProductBrand /></h1>
     {:else}
       <button class="nav-back" onclick={goBack} aria-label="Back to navigation"
         ><Icon name="back" /><span>Back</span></button

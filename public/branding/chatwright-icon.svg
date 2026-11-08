@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+<title id="title">ChatWright — Facing Quotations</title>
+<desc id="desc">Approved ChatWright application icon. Facing Quotations, white on #016CD6, 64-unit canvas with R15 tile.</desc>
+<rect id="launcher-tile" width="64" height="64" rx="15" fill="#016CD6"/><g id="symbol" fill="#ffffff" stroke="none">
+<g id="spoken-contribution"><path d="M16 48H28V34H20C20 29 23 26 28 25V17C18 19 12 27 12 37V44Q12 48 16 48Z"/></g>
+<g id="spoken-response" transform="rotate(180 32 32)"><path d="M16 48H28V34H20C20 29 23 26 28 25V17C18 19 12 27 12 37V44Q12 48 16 48Z"/></g>
+</g>
+</svg>

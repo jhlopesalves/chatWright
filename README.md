@@ -1,4 +1,13 @@
-# Personal Chat
+# ChatWright
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/branding/chatwright-lockup-dark.svg">
+  <img src="public/branding/chatwright-lockup-light.svg" alt="ChatWright — Facing Quotations identity" width="312" height="64">
+</picture>
+
+Previously known as **Personal Chat**. The visible name and icon have changed;
+existing conversations, attachments, settings and credentials keep the same storage
+identity. The repository, development commands and package names remain unchanged.
 
 A private, single-user chat client for OpenRouter and OpenAI Direct, built with
 Tauri 2, Svelte, TypeScript, Rust and SQLite. Current application version: **0.8.1**.
@@ -82,12 +91,20 @@ saves, and migration compatibility.
 This README is the repository's maintained entry point. Build outputs and packaged
 binaries remain local and do not belong in commits.
 
+The launcher artwork master is `public/branding/chatwright-icon.svg`. Regenerate
+the maintained desktop and Android icon formats with
+`python design/chatwright/regenerate.py`, then validate their geometry, colour and
+transparency with `uv run tests/branding-icons.py`. The validation writes its
+inspection HTML and images under `.internal/test-results/branding/`.
+
 ## Data and security boundaries
 
 On Linux, application data normally lives under
 `${XDG_DATA_HOME:-~/.local/share}/dev.jhonatan.personalchat/`. It includes
 `personal-chat.sqlite3` and `attachments/`. Android uses app-private storage.
-Existing databases migrate automatically at startup.
+Existing databases migrate automatically at startup. The branding pass preserves
+`dev.jhonatan.personalchat`, `personal-chat.sqlite3`, attachment paths and existing
+browser preference keys; it introduces no data migration.
 
 **API keys are currently stored as plaintext in SQLite.** The database and
 attachments are not encrypted. Credential migration to OS-backed secure storage

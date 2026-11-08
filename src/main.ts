@@ -6,5 +6,5 @@ markStartup('entry');
 void import('./bootstrap').catch((error) => {
   console.error('Application startup failed', error);
   const root = document.getElementById('app');
-  if (root) root.textContent = 'Could not open Personal Chat. Restart the application.';
+  if (root) root.textContent = 'Could not open ChatWright. Restart the application.';
 });

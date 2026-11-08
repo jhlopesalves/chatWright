@@ -126,7 +126,7 @@ fn attachment_error(detail: &str) -> Option<&'static str> {
     if detail.contains("no endpoints found") && detail.contains("base64") {
         Some("The selected OpenRouter route cannot accept local/base64 images. Choose another image-capable model or route.")
     } else if detail.contains("ocr") || detail.contains("file-parser") {
-        Some("OpenRouter could not process this PDF using the selected native/free route. Scanned PDFs may require OCR; paid OCR is not enabled in Personal Chat.")
+        Some("OpenRouter could not process this PDF using the selected native/free route. Scanned PDFs may require OCR; paid OCR is not enabled in ChatWright.")
     } else {
         None
     }

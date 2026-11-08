@@ -160,7 +160,7 @@ impl Store {
         let (kind, _) = file_type(&name)?;
         if size > limits().max_file_bytes || (kind == "text" && size > limits().max_text_bytes) {
             return Err(format!(
-                "{name} exceeds Personal Chat's {} attachment limit",
+                "{name} exceeds ChatWright's {} attachment limit",
                 if kind == "text" {
                     "2 MiB text"
                 } else {
