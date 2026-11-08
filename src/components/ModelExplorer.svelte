@@ -10,10 +10,13 @@
     exploreModels,
     freeTokenPricing,
     modelAuthor,
+    modelModalities,
     tokenPriceSummary,
     reasoningCapability,
     tokenLimit,
     toolCapability,
+    textConversationModel,
+    validTokenLimit,
     type ModelSort,
   } from '../lib/model-catalogue';
   import { modelKey, modelPreferences } from '../lib/model-preferences';
@@ -48,11 +51,14 @@
   let free = false;
   let sort: ModelSort = 'name';
   let collection: 'all' | 'favourites' | 'recent' = 'all';
-  let inspectedKey = '';
+  // Seed once from the conversation. Browsing never writes back to its route.
+  let inspectedKey = currentKey;
   let detailVisible = false;
+  let descriptionExpanded = false;
   let limit = 60;
   let localRefreshErrors: Partial<Record<ProviderId, string>> = {};
   let localRefreshing: ProviderId[] = [];
+  let inspectionTrigger: HTMLButtonElement | null = null;
   let detailHeading: HTMLHeadingElement;
   let resultsHeading: HTMLHeadingElement;
   $: matched = exploreModels(models, { query, provider, input, tools, reasoning, free, sort });
@@ -64,7 +70,20 @@
         ? keys.flatMap((key) => matched.filter((model) => modelKey(model) === key))
         : matched.filter((model) => keys.includes(modelKey(model)));
   $: (query, provider, input, tools, reasoning, free, sort, collection, (limit = 60));
-  $: inspected = results.find((model) => modelKey(model) === inspectedKey) ?? results[0];
+  $: inspected = models.find(
+    (model) => modelKey(model) === inspectedKey && textConversationModel(model),
+  );
+  $: description =
+    typeof inspected?.metadata?.description === 'string'
+      ? inspected.metadata.description.trim()
+      : '';
+  $: descriptionLong = description.length > 320;
+  $: descriptionPreview = descriptionLong
+    ? `${description.slice(0, 320).replace(/\s+\S*$/, '')}…`
+    : description;
+  $: (inspectedKey, (descriptionExpanded = false));
+  $: filteredOut = inspected && !results.some((model) => modelKey(model) === inspectedKey);
+  $: refreshing = refreshingProviders.length > 0 || localRefreshing.length > 0;
   $: unavailable = inspected && !configuredProviders.includes(inspected.providerId);
   $: useError = !currentAvailable
     ? 'Open a conversation to use this model here.'
@@ -79,7 +98,6 @@
               webCompatibilityError(inspected, webMode) ||
               modeCompatibilityError(inspected, modes)
             : null;
-  $: refreshing = refreshingProviders.length > 0 || localRefreshing.length > 0;
   $: stale = catalogueStale(models);
   function resetFilters() {
     query = '';
@@ -91,7 +109,8 @@
     collection = 'all';
     sort = 'name';
   }
-  async function inspect(model: Model) {
+  async function inspect(model: Model, trigger: HTMLButtonElement) {
+    inspectionTrigger = trigger;
     inspectedKey = modelKey(model);
     detailVisible = true;
     await tick();
@@ -100,7 +119,8 @@
   async function back() {
     detailVisible = false;
     await tick();
-    resultsHeading?.focus();
+    if (inspectionTrigger?.isConnected) inspectionTrigger.focus();
+    else resultsHeading?.focus();
   }
   async function refresh(provider: ProviderId) {
     localRefreshErrors = { ...localRefreshErrors, [provider]: '' };
@@ -131,11 +151,8 @@
   <div class="model-explorer" class:show-detail={detailVisible}>
     <div class="explorer-browse">
       <div class="explorer-intro">
-        <p class="explorer-eyebrow">Your model library</p>
-        <h3>Find a model for your next conversation</h3>
-        <p class="hint">
-          Browse text models, inspect provider facts and keep your favourites close.
-        </p>
+        <h3>Find a model</h3>
+        <p class="hint">Explore capabilities and prices, and keep your favourites close.</p>
       </div>
       <label class="explorer-search"
         ><span class="sr-only">Search model catalogue</span><Icon name="search" /><input
@@ -268,9 +285,9 @@
             <div class="explorer-card-top">
               <button
                 class="explorer-model-name"
-                onclick={() => inspect(model)}
+                onclick={(event) => inspect(model, event.currentTarget)}
                 aria-label={`Inspect ${model.name}`}
-                aria-pressed={inspected && modelKey(inspected) === modelKey(model)}
+                aria-pressed={!!inspected && modelKey(inspected) === modelKey(model)}
                 ><strong>{model.name}</strong><span
                   >{providerName(model.providerId)}{modelAuthor(model)
                     ? ` · ${modelAuthor(model)}`
@@ -283,12 +300,13 @@
                 onclick={() => modelPreferences.toggleFavourite(model)}><Icon name="star" /></button
               >
             </div>
-            <p class="explorer-card-description">
-              {model.metadata?.description || 'Description unavailable from this catalogue.'}
-            </p>
+            {#if model.metadata?.description}<p class="explorer-card-description">
+                {model.metadata.description}
+              </p>{/if}
             <div class="explorer-card-facts">
-              <span>{tokenLimit(model.contextLength)} context</span
-              >{#if model.metadata?.inputModalities?.includes('image')}<span>Image input</span
+              {#if validTokenLimit(model.contextLength)}<span
+                  >{tokenLimit(model.contextLength)} context</span
+                >{/if}{#if modelModalities(model, 'input').includes('image')}<span>Image input</span
                 >{/if}{#if toolCapability(model) === true}<span>Tools</span
                 >{/if}{#if reasoningCapability(model) === true}<span>Reasoning</span
                 >{/if}{#if freeTokenPricing(model)}<span>Free tokens</span>{/if}
@@ -316,6 +334,11 @@
             {#if !models.length && configuredProviders.length === 0}<button
                 class="secondary"
                 onclick={onSettings}>Open provider settings</button
+              >{:else if !models.length}<button
+                class="secondary"
+                disabled={refreshing}
+                onclick={() => Promise.allSettled(configuredProviders.map(refresh))}
+                >Refresh catalogue</button
               >{:else}<button class="secondary" onclick={resetFilters}>Reset filters</button>{/if}
           </div>{/each}
         {#if results.length > limit}<button
@@ -336,10 +359,26 @@
       >
       {#if inspected}
         <div class="explorer-detail-title">
-          <p class="explorer-eyebrow">{providerName(inspected.providerId)}</p>
+          <p class="explorer-eyebrow">
+            {modelAuthor(inspected) ? `${modelAuthor(inspected)} · ` : ''}{providerName(
+              inspected.providerId,
+            )}
+          </p>
           <h3 bind:this={detailHeading} tabindex="-1">{inspected.name}</h3>
-          <code>{inspected.id}</code>
+          <p class="model-description">
+            {(descriptionExpanded ? description : descriptionPreview) ||
+              'No description supplied by this catalogue.'}
+          </p>
+          {#if descriptionLong}<button
+              class="ghost explorer-description-toggle"
+              aria-expanded={descriptionExpanded}
+              onclick={() => (descriptionExpanded = !descriptionExpanded)}
+              >{descriptionExpanded ? 'Show less' : 'Read full description'}</button
+            >{/if}
         </div>
+        {#if filteredOut}<p class="explorer-inspection-note" role="status">
+            This model is outside the current results. Its profile remains open.
+          </p>{/if}
         <div class="explorer-selection">
           <button
             class="primary"
@@ -367,8 +406,14 @@
               Configure {providerName(inspected.providerId)} in Settings to start a chat.
             </p>{/if}
         </div>
-        {#key modelKey(inspected)}<ModelDetails model={inspected} expanded />{/key}
-      {:else}<div class="explorer-empty">
+        {#key modelKey(inspected)}<ModelDetails
+            model={inspected}
+            expanded
+            showDescription={false}
+          />{/key}
+      {:else}<div class="explorer-empty explorer-discovery">
+          <Icon name="search" size={28} />
+          <h3>{inspectedKey ? 'Model no longer in the catalogue' : 'Discover your next model'}</h3>
           <p>Select a model to inspect its capabilities, prices and source.</p>
         </div>{/if}
     </section>

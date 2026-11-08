@@ -1,5 +1,18 @@
-/* Model discovery shares the app's modal, controls and semantic theme tokens. */
+/* Neutral surfaces are scoped to discovery; the workspace/navigation palette
+   remains unchanged. Brand actions, focus and selection use the existing blue. */
 .dialog.explorer-dialog {
+  --color-header: var(--color-surface);
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8f8f8;
+  --color-hover: #f2f2f2;
+  --color-text-primary: #26272a;
+  --color-text-secondary: #5c5d61;
+  --color-text-tertiary: #68696d;
+  --color-border-subtle: #e5e5e6;
+  --color-border-structural: #d4d4d6;
+  --color-field-border: #929397;
+  background: var(--color-surface);
+  overflow: hidden;
   width: min(1220px, 100%);
   height: min(900px, calc(100dvh - 32px));
   max-height: calc(100dvh - 32px);
@@ -12,7 +25,7 @@
 }
 .model-explorer {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   flex: 1;
   min-height: 0;
 }
@@ -24,8 +37,9 @@
   scrollbar-gutter: stable;
   padding: var(--space-6);
 }
-.explorer-browse {
-  background: var(--color-surface-subtle);
+.explorer-browse,
+.explorer-detail {
+  background: var(--color-surface);
 }
 .explorer-detail {
   border-left: 1px solid var(--color-border-subtle);
@@ -39,8 +53,8 @@
 }
 .explorer-eyebrow {
   font-size: var(--text-meta);
-  color: var(--color-accent-ink);
-  font-weight: var(--weight-semibold);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-medium);
   margin: 0 0 var(--space-2);
 }
 .explorer-search {
@@ -73,9 +87,8 @@
   padding: var(--space-2) var(--space-3);
 }
 .explorer-collections button.active {
-  background: var(--color-surface);
+  background: var(--color-accent-subtle);
   color: var(--color-accent-ink);
-  border-color: var(--color-accent-border);
 }
 .explorer-collections button span {
   margin-left: var(--space-1);
@@ -124,11 +137,15 @@
 .explorer-catalogue-status {
   font-size: var(--text-meta);
   color: var(--color-text-secondary);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-5);
   padding-block: var(--space-2);
-  border-block: 1px solid var(--color-border-structural);
+  border-block: 1px solid var(--color-border-subtle);
 }
 .explorer-catalogue-status p {
-  margin: 0 0 var(--space-2);
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .explorer-catalogue-status > div {
   display: flex;
@@ -156,17 +173,21 @@
 }
 .explorer-results {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 .explorer-card {
   background: var(--color-surface);
-  border: 1px solid var(--color-border-structural);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-row);
   padding: var(--space-4);
   min-width: 0;
 }
+.explorer-card:hover {
+  background: var(--color-surface-subtle);
+}
 .explorer-card.inspected {
-  border-color: var(--color-accent-border);
+  background: var(--color-surface-subtle);
+  border-color: var(--color-border-structural);
   box-shadow: inset 3px 0 var(--color-accent);
 }
 .explorer-card-top {
@@ -239,25 +260,28 @@
 }
 .explorer-detail-title h3 {
   font-size: var(--text-display);
-  line-height: 1.4;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
   overflow-wrap: anywhere;
   margin-bottom: var(--space-2);
 }
-.explorer-detail-title code {
-  color: var(--color-text-secondary);
+.explorer-description-toggle {
   font-size: var(--text-meta);
-  overflow-wrap: anywhere;
+  padding: var(--space-2) 0;
+  color: var(--color-accent-ink);
 }
 .explorer-selection {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  margin-block: var(--space-5);
+  margin-block: var(--space-5) var(--space-6);
 }
 .explorer-selection button {
   min-height: 44px;
   justify-content: center;
 }
 .explorer-selection p {
+  flex-basis: 100%;
   margin: 0;
 }
 .expanded-details {
@@ -265,7 +289,9 @@
   margin: 0;
   padding: 0;
   max-height: none;
-  font-size: var(--text-meta);
+  font-size: var(--text-control);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-4);
 }
 .expanded-details > summary {
   font-weight: var(--weight-semibold);
@@ -278,8 +304,8 @@
 }
 .model-description {
   font-family: var(--font-reading);
-  font-size: var(--text-body);
-  line-height: 1.65;
+  font-size: 1rem;
+  line-height: 1.6;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -287,7 +313,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
-  margin-block: var(--space-5);
+  margin-block: var(--space-4);
 }
 .model-fact-grid dt {
   color: var(--color-text-secondary);
@@ -336,6 +362,63 @@
 }
 .explorer-back {
   display: none;
+}
+.model-profile {
+  font-size: var(--text-control);
+}
+.model-profile .hint {
+  margin-block: var(--space-3);
+}
+.model-spec-section {
+  padding-block: var(--space-5);
+  border-top: 1px solid var(--color-border-subtle);
+}
+.model-spec-section h4,
+.expanded-details h4 {
+  margin: 0;
+  font-size: var(--text-control);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
+}
+.model-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.model-section-heading span {
+  font-size: var(--text-meta);
+  color: var(--color-text-secondary);
+}
+.model-price-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-4);
+}
+.model-price-grid dt {
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-1);
+}
+.model-price-grid dd {
+  font-size: var(--text-heading);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.model-pricing-notice,
+.explorer-inspection-note {
+  font-size: var(--text-meta);
+  color: var(--color-text-secondary);
+}
+.explorer-inspection-note {
+  border-left: 2px solid var(--color-accent);
+  padding-left: var(--space-3);
+}
+.explorer-discovery {
+  max-width: 350px;
+  margin: 10% auto;
 }
 .quick-model-row {
   display: flex;
@@ -458,6 +541,7 @@
     border-bottom: 1px solid var(--color-border-structural);
   }
   .explorer-catalogue-status {
+    grid-template-columns: 1fr;
     border-top: 0;
     border-bottom: 0;
   }
@@ -474,5 +558,30 @@
   .model-results .quick-favourite {
     width: 44px;
     min-width: 44px;
+  }
+}
+
+:root[data-theme='dark'] .explorer-dialog {
+  --color-surface: #232426;
+  --color-surface-subtle: #2b2c2e;
+  --color-hover: #333436;
+  --color-text-primary: #f0f0f1;
+  --color-text-secondary: #bcbdbf;
+  --color-text-tertiary: #adaeb1;
+  --color-border-subtle: #3c3d40;
+  --color-border-structural: #55565a;
+  --color-field-border: #86878c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .explorer-dialog {
+    --color-surface: #232426;
+    --color-surface-subtle: #2b2c2e;
+    --color-hover: #333436;
+    --color-text-primary: #f0f0f1;
+    --color-text-secondary: #bcbdbf;
+    --color-text-tertiary: #adaeb1;
+    --color-border-subtle: #3c3d40;
+    --color-border-structural: #55565a;
+    --color-field-border: #86878c;
   }
 }

@@ -19,24 +19,21 @@ export function catalogueGroups(models: Model[], query: string) {
 }
 
 export function tokenLimit(value: number | null | undefined): string {
-  if (value == null) return 'Unknown';
-  return value >= 1_000_000
-    ? `${(value / 1_000_000).toFixed(2).replace(/\.00$/, '')}M`
-    : value >= 1000
-      ? `${Math.round(value / (value % 1024 === 0 ? 1024 : 1000))}K`
-      : String(value);
+  if (!validTokenLimit(value)) return 'Unknown';
+  // Tokens are counts, not binary storage units. Do not round a ceiling upwards.
+  return value % 1_000_000 === 0
+    ? `${value / 1_000_000}M`
+    : value % 1000 === 0
+      ? `${value / 1000}K`
+      : value.toLocaleString('en-GB');
+}
+
+export function validTokenLimit(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 export function modelPrices(model: Model): string[] {
-  const pricing =
-    model.metadata?.pricing ??
-    (model.providerId === 'openrouter'
-      ? {
-          prompt: model.promptPrice ?? undefined,
-          completion: model.completionPrice ?? undefined,
-        }
-      : undefined);
-  if (!pricing) return [];
+  const pricing = model.metadata?.pricing;
   const perMillion = (value: unknown, perToken: boolean) => {
     const parsed = priceNumber(value);
     if (parsed === null) return null;
@@ -45,10 +42,10 @@ export function modelPrices(model: Model): string[] {
   };
   const router = model.providerId === 'openrouter';
   const rates = [
-    ['input', perMillion(router ? pricing.prompt : pricing.input, router)],
-    ['cached', perMillion(router ? pricing.input_cache_read : pricing.cachedInput, router)],
-    ['cache write', perMillion(router ? pricing.input_cache_write : pricing.cacheWrite, router)],
-    ['output', perMillion(router ? pricing.completion : pricing.output, router)],
+    ['input', perMillion(tokenPrice(model, 'input'), false)],
+    ['cached', perMillion(router ? pricing?.input_cache_read : pricing?.cachedInput, router)],
+    ['cache write', perMillion(router ? pricing?.input_cache_write : pricing?.cacheWrite, router)],
+    ['output', perMillion(tokenPrice(model, 'output'), false)],
   ];
   return rates.flatMap(([name, rate]) => (rate ? [`${rate} ${name}`] : []));
 }
@@ -91,28 +88,62 @@ export function freeTokenPricing(model: Model): boolean {
     (pricing?.overrides !== undefined && !Array.isArray(pricing.overrides))
   )
     return false;
-  if (pricing?.request !== undefined && priceNumber(pricing.request) !== 0) return false;
+  // A zero headline is insufficient when another published charge exists.
+  if (
+    pricing &&
+    Object.entries(pricing).some(
+      ([key, value]) => !['overrides', 'longContext'].includes(key) && priceNumber(value) !== 0,
+    )
+  )
+    return false;
   // Conditional rates cannot become an unconditional promise of free tokens.
   if (
     pricing?.overrides?.some(
       (rule) =>
         !rule ||
         typeof rule !== 'object' ||
-        ['prompt', 'completion'].some(
-          (key) => rule[key] !== undefined && priceNumber(rule[key]) !== 0,
+        Array.isArray(rule) ||
+        Object.entries(rule).some(([key, value]) =>
+          ['min_prompt_tokens', 'utc_start', 'utc_end', 'utc_days'].includes(key)
+            ? false
+            : ![
+                'prompt',
+                'completion',
+                'request',
+                'image',
+                'web_search',
+                'internal_reasoning',
+                'input_cache_read',
+                'input_cache_write',
+                'input_cache_write_1h',
+              ].includes(key) || priceNumber(value) !== 0,
         ),
     )
   )
     return false;
   const long = pricing?.longContext;
-  return !long || (priceNumber(long.input) === 0 && priceNumber(long.output) === 0);
+  return (
+    !long ||
+    (priceNumber(long.input) === 0 &&
+      priceNumber(long.output) === 0 &&
+      (long.cachedInput === undefined || priceNumber(long.cachedInput) === 0) &&
+      (long.cacheWrite === undefined || priceNumber(long.cacheWrite) === 0))
+  );
 }
 
 export function modelAuthor(model: Model): string | null {
+  if (model.providerId === 'openai') return 'OpenAI';
   return (
-    model.metadata?.author ||
+    (typeof model.metadata?.author === 'string' ? model.metadata.author.trim() : '') ||
     (model.providerId === 'openrouter' && model.id.includes('/') ? model.id.split('/')[0] : null)
   );
+}
+
+export function modelModalities(model: Model, direction: 'input' | 'output'): string[] {
+  const values = model.metadata?.[direction === 'input' ? 'inputModalities' : 'outputModalities'];
+  return Array.isArray(values)
+    ? values.filter((value) => typeof value === 'string' && value.trim())
+    : [];
 }
 
 export function matchesSearch(model: Model, query: string): boolean {
@@ -134,9 +165,22 @@ export function toolCapability(model: Model): boolean | null {
       : null;
 }
 
+/** Cached JSON is untrusted, including records written by older mappers. */
+export function reasoningEfforts(model: Model): string[] {
+  const values = [model.reasoning?.supported_efforts, model.metadata?.controls?.reasoningEfforts];
+  return [
+    ...new Set(
+      values.flatMap((value) =>
+        Array.isArray(value)
+          ? value.filter((effort) => typeof effort === 'string' && effort.trim())
+          : [],
+      ),
+    ),
+  ];
+}
+
 export function reasoningCapability(model: Model): boolean | null {
-  return model.reasoning?.supported_efforts?.length ||
-    model.metadata?.controls?.reasoningEfforts?.length ||
+  return reasoningEfforts(model).length ||
     model.supportedParameters?.some((p) => p === 'reasoning' || p === 'include_reasoning')
     ? true
     : null;
@@ -146,10 +190,11 @@ export function reasoningCapability(model: Model): boolean | null {
  * Direct entries require the existing documented Responses capability registry. */
 export function textConversationModel(model: Model): boolean {
   if (model.providerId === 'openai') return model.responsesCompatible === true;
-  const { inputModalities, outputModalities } = model.metadata ?? {};
+  const inputModalities = modelModalities(model, 'input');
+  const outputModalities = modelModalities(model, 'output');
   return (
-    (!inputModalities || inputModalities.includes('text')) &&
-    (!outputModalities || outputModalities.includes('text'))
+    (!inputModalities.length || inputModalities.includes('text')) &&
+    (!outputModalities.length || outputModalities.includes('text'))
   );
 }
 
@@ -174,7 +219,7 @@ export function exploreModels(models: Model[], filter: CatalogueFilter = {}): Mo
         textConversationModel(model) &&
         matchesSearch(model, filter.query ?? '') &&
         (!filter.provider || model.providerId === filter.provider) &&
-        (!filter.input || model.metadata?.inputModalities?.includes(filter.input)) &&
+        (!filter.input || modelModalities(model, 'input').includes(filter.input)) &&
         (!filter.tools || toolCapability(model) === true) &&
         (!filter.reasoning || reasoningCapability(model) === true) &&
         (!filter.free || freeTokenPricing(model)),
@@ -215,7 +260,7 @@ export function catalogueStale(models: Model[], now = Date.now()): boolean {
 }
 
 export function catalogueDate(value: string | number | null | undefined): string {
-  if (value == null || value === '') return 'Unknown';
+  if ((typeof value !== 'string' && typeof value !== 'number') || value === '') return 'Unknown';
   const monthOnly = typeof value === 'string' && /^\d{4}-\d{2}$/.test(value);
   const date = new Date(typeof value === 'number' ? value * 1000 : value);
   return Number.isFinite(date.getTime())
@@ -229,7 +274,9 @@ export function catalogueDate(value: string | number | null | undefined): string
 }
 
 export function tokenPriceSummary(model: Model): string {
-  return (['input', 'output'] as const)
+  if (tokenPrice(model, 'input') === null && tokenPrice(model, 'output') === null)
+    return 'Token pricing unavailable';
+  const summary = (['input', 'output'] as const)
     .map((direction) => {
       const rate = tokenPrice(model, direction);
       return rate === null
@@ -237,6 +284,17 @@ export function tokenPriceSummary(model: Model): string {
         : `$${formatRate(rate)}/M ${direction}`;
     })
     .join(' · ');
+  return `${summary}${conditionalPricing(model) ? ' · Conditional pricing' : ''}`;
+}
+
+export function conditionalPricing(model: Model): boolean {
+  const pricing = model.metadata?.pricing;
+  return !!(
+    model.metadata?.pricingRulesUnknown ||
+    pricing?.longContext ||
+    (pricing?.overrides !== undefined &&
+      (!Array.isArray(pricing.overrides) || pricing.overrides.length))
+  );
 }
 
 export function catalogueTimestamp(value: string | null | undefined): string {

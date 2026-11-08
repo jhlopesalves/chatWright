@@ -1,5 +1,5 @@
 import { historyPage } from './history-fixture';
-import { explorerModels } from './model-explorer-fixtures';
+import { explorerModel, explorerModels } from './model-explorer-fixtures';
 import { markStartup } from '../src/lib/startup-performance';
 /** Offline visual fixture: a separate Vite test entry, excluded from the app build.
  * Every provider/persistence action below is synthetic and costs nothing. */
@@ -487,6 +487,31 @@ if (query.get('catalogue') === 'full') {
   );
 }
 if (query.get('explorer') === 'full') fixtureModels.push(...explorerModels);
+if (query.get('explorer') === 'empty') fixtureModels.length = 0;
+if (query.get('explorer') === 'missing')
+  fixtureModels.splice(0, fixtureModels.length, {
+    ...webModel,
+    metadata: { catalogueRevision: 1 },
+    contextLength: null,
+  });
+if (query.get('explorer') === 'stress')
+  fixtureModels.push({
+    ...explorerModel,
+    id: 'example/' + 'long-model-identifier-'.repeat(20),
+    name: 'Example: A research model with a deliberately long name across several lines '
+      .repeat(3)
+      .trim(),
+    metadata: {
+      ...explorerModel.metadata,
+      description:
+        'A synthetic description covering multilingual analysis, technical writing and reproducible research. '.repeat(
+          15,
+        ) +
+        '\n\n' +
+        'UnbrokenDescription'.repeat(25),
+    },
+  });
+const catalogueAttempts = new Map<string, number>();
 const updates = {
   settings: async () => ({
     ...webSettings,
@@ -509,8 +534,13 @@ const updates = {
   conversations: async () => [...conversations],
   messagePage: async (id: string, input = {}) => historyPage(histories.get(id) ?? [], input),
   usage: async () => usageFixture,
-  refreshModels: async (providerId) =>
-    fixtureModels.filter((model) => model.providerId === providerId),
+  refreshModels: async (providerId) => {
+    const attempts = catalogueAttempts.get(providerId) ?? 0;
+    catalogueAttempts.set(providerId, attempts + 1);
+    if (query.get('refresh') === 'fail-once' && attempts === 0)
+      throw new Error('Offline synthetic provider');
+    return fixtureModels.filter((model) => model.providerId === providerId);
+  },
   generationResult: async (id: string, messageId: string) => ({
     conversation: conversations.find((c) => c.id === id)!,
     message: histories.get(id)!.find((m) => m.id === messageId)!,

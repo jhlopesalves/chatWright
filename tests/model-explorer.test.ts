@@ -14,6 +14,7 @@ import {
   priceNumber,
   reasoningCapability,
   tokenPrice,
+  tokenLimit,
   toolCapability,
 } from '../src/lib/model-catalogue';
 import { createModelPreferences, modelKey } from '../src/lib/model-preferences';
@@ -62,6 +63,10 @@ test('prices use provider units, reject coercion and retain very small nonzero a
   ])
     expect(priceNumber(value)).toBeNull();
   expect(tokenPrice(explorerModel, 'input')).toBe(1);
+  expect(modelPrices({ ...explorerModel, metadata: {} })).toEqual([
+    '$1.00/M input',
+    '$4.00/M output',
+  ]);
   expect(
     tokenPrice({ ...explorerModel, metadata: { pricing: { prompt: '1e307' } } }, 'input'),
   ).toBeNull();
@@ -218,8 +223,12 @@ test('loading, refresh failure, missing providers and empty states remain operab
   });
   await user.click(screen.getByRole('button', { name: 'Refresh OpenRouter models' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Offline fixture');
+  await user.click(screen.getByRole('button', { name: 'Inspect Example: Atlas' }));
   await rerender({ ...callbacks, configuredProviders: [] });
   expect(screen.getByRole('button', { name: 'Start new chat' })).toHaveProperty('disabled', true);
+  await rerender({ ...callbacks, models: [], configuredProviders: ['openrouter'] });
+  await user.click(screen.getByRole('button', { name: 'Refresh catalogue', exact: true }));
+  expect(callbacks.onRefresh).toHaveBeenCalledWith('openrouter');
   await rerender({ ...callbacks, models: [], configuredProviders: [] });
   expect(screen.getByText('No cached models yet')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Open provider settings' }));
@@ -237,6 +246,74 @@ test('Explorer keyboard focus is trapped and Escape requests close', async () =>
   expect(callbacks.onClose).toHaveBeenCalledOnce();
 });
 
+test('initial inspection uses the conversation model, remains stable through filters and handles catalogue removal', async () => {
+  const user = userEvent.setup();
+  const callbacks = { ...props(), currentKey: modelKey(explorerModels[1]) };
+  const { rerender } = render(ModelExplorer, callbacks);
+  const profile = within(screen.getByRole('region', { name: 'Model inspection' }));
+  expect(profile.getByRole('heading', { name: 'Example: Free text' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Current model' })).toHaveProperty('disabled', true);
+  await user.type(screen.getByRole('searchbox'), 'Atlas');
+  expect(profile.getByRole('heading', { name: 'Example: Free text' })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('outside the current results');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'output');
+  expect(callbacks.onUse).not.toHaveBeenCalled();
+  await rerender({ ...callbacks, models: [explorerModel] });
+  expect(profile.getByRole('heading', { name: 'Model no longer in the catalogue' })).toBeTruthy();
+  expect(profile.queryByRole('button', { name: 'Start new chat' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Inspect Example: Atlas' }));
+  expect(profile.getByRole('heading', { name: 'Example: Atlas' })).toBe(document.activeElement);
+  expect(callbacks.onUse).not.toHaveBeenCalled();
+});
+
+test.each(['', 'openrouter:missing'])(
+  'absent current model %s opens a neutral discovery state',
+  (currentKey) => {
+    render(ModelExplorer, { ...props(), currentKey });
+    expect(screen.queryByRole('button', { name: 'Start new chat' })).toBeNull();
+    expect(
+      screen
+        .getAllByRole('button', { name: /^Inspect / })
+        .every((button) => button.getAttribute('aria-pressed') === 'false'),
+    ).toBe(true);
+  },
+);
+
+test('inspection returns focus to its card and keeps advanced fields collapsed', async () => {
+  const user = userEvent.setup();
+  render(ModelExplorer, props());
+  const trigger = screen.getByRole('button', { name: 'Inspect Example: Atlas' });
+  await user.click(trigger);
+  const summary = screen.getByText('Technical details and sources');
+  expect(summary.closest('details')?.open).toBe(false);
+  expect(screen.getByRole('region', { name: 'Token pricing' }).textContent).toContain(
+    'Conditional pricing applies',
+  );
+  await user.click(summary);
+  expect(screen.getByText('1 Jun 2027')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Back to models' }));
+  expect(document.activeElement).toBe(trigger);
+});
+
+test('token counts stay decimal and invalid limits stay unknown; conditional fees never pass the free filter', () => {
+  expect(tokenLimit(131072)).toBe('131,072');
+  expect(tokenLimit(128000)).toBe('128K');
+  for (const value of [0, -1, NaN, Infinity, 1.5]) expect(tokenLimit(value)).toBe('Unknown');
+  for (const charge of [
+    { image: '0.1' },
+    { request: true },
+    { overrides: [{ future_condition: 0 }] },
+    { overrides: [{ image: '0.1' }] },
+    { longContext: { threshold: 100, input: 0, output: 0, cacheWrite: 1 } },
+  ]) {
+    const model = {
+      ...explorerModel,
+      metadata: { pricing: { prompt: '0', completion: '0', ...charge } },
+    } as typeof explorerModel;
+    expect(freeTokenPricing(model)).toBe(false);
+  }
+});
+
 test('revision rather than optional facts controls metadata upgrades', () => {
   const now = Date.now();
   const current = {
@@ -250,4 +327,25 @@ test('revision rather than optional facts controls metadata upgrades', () => {
   expect(
     catalogueStale([{ ...current, fetchedAt: new Date(now - 86400001).toISOString() }], now),
   ).toBe(true);
+});
+
+test('damaged legacy modalities and effort lists cannot claim capabilities or crash the profile', () => {
+  const model = {
+    ...explorerModel,
+    supportedParameters: [],
+    reasoning: { supported_efforts: 'high' },
+    metadata: {
+      inputModalities: 'image',
+      outputModalities: true,
+      created: false,
+      controls: { reasoningEfforts: { high: true } },
+      pricing: { prompt: '0', completion: '0', request: true },
+    },
+  } as unknown as typeof explorerModel;
+  expect(reasoningCapability(model)).toBeNull();
+  expect(exploreModels([model], { input: 'image' })).toEqual([]);
+  const { container } = render(ModelDetails, { model, expanded: true });
+  expect(container.textContent).not.toContain('Reasoning efforts:');
+  expect(screen.getByText(/^Not reported:/).textContent).toContain('reasoning');
+  expect(freeTokenPricing(model)).toBe(false);
 });

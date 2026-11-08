@@ -194,6 +194,7 @@ test.each([true, false])(
     await screen.findByRole('button', { name: /^Choose model:/ });
     await user.click(screen.getByRole('button', { name: 'Explore models', exact: true }));
     await user.type(screen.getByRole('searchbox'), 'GPT-6.1');
+    await user.click(screen.getByRole('button', { name: 'Inspect GPT-6.1 Sol' }));
     await user.click(screen.getByRole('button', { name: 'Use in this conversation' }));
     const confirmation = await screen.findByRole('dialog', { name: 'Change provider' });
     expect(screen.queryByRole('dialog', { name: 'Model Explorer' })).toBeNull();
@@ -215,6 +216,7 @@ test('Explorer browsing leaves conversation untouched; new chat uses explicit ro
   await screen.findByRole('button', { name: /^Choose model:/ });
   await user.click(screen.getByRole('button', { name: 'Explore models', exact: true }));
   await user.type(screen.getByRole('searchbox'), 'GPT-6.1');
+  await user.click(screen.getByRole('button', { name: 'Inspect GPT-6.1 Sol' }));
   expect(api.updateConversation).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Start new chat' }));
   expect(await screen.findByRole('button', { name: /^Choose model: GPT-6.1 Sol/ })).toBeTruthy();
