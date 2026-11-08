@@ -76,12 +76,11 @@ The frontend invokes stable command names through `src/lib/api.ts`. Rust command
 handlers coordinate persistence, attachments and providers. The database module
 re-exports its existing interface; splitting its implementation does not change
 the schema or command payloads. Keep migration SQL unchanged when reorganising
-source. See [Architecture and persistence invariants](ARCHITECTURE.md) for
-reservation/cancellation, atomic Settings saves and migration compatibility.
+source. Regression tests cover reservation and cancellation, atomic Settings
+saves, and migration compatibility.
 
-Generated files and local historical notes under `docs/` are ignored. This README
-is the repository's maintained entry point. Build outputs and packaged binaries
-remain local and do not belong in commits.
+This README is the repository's maintained entry point. Build outputs and packaged
+binaries remain local and do not belong in commits.
 
 ## Data and security boundaries
 
@@ -207,8 +206,6 @@ Visual apply to one accepted turn and can be combined. Visual enables native
 charts, diagrams and interactive sequence/comparison/state-board explainers;
 Study enables structured questions, exercises, checkpoints and
 progressive hints. Activity answers become ordinary visible Study turns.
-See [Batch C architecture and verification](REQUEST_MODES.md) for schemas,
-provenance, compatibility gates, safety boundaries and the offline QA harness.
 
 Paste screenshots or copied images into the focused composer with Ctrl/Cmd+V.
 Images use the same preview, removal, limits and model compatibility checks as
@@ -262,7 +259,7 @@ uv run --with playwright python tests/feature-batch-a-qa.py
 
 The Batch A harness exercises real Chromium image paste, both themes, side and
 overlay layouts, edited branching, Blob cleanup and sandbox probes under a
-release-equivalent inherited CSP. Screenshots and results go to `test-results/`.
+release-equivalent inherited CSP. Screenshots and results go to `.internal/test-results/`.
 
 The authored motion fixture at `tests/qa.html?batch=artifact` tests centroid
 movement, draggable and keyboard-operated points, playback, deterministic Reset,
@@ -277,7 +274,7 @@ PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/provider-switch-qa.mj
 
 The harness measures actual CSS transition midpoints and retains start, middle
 and end screenshots, a playback recording and results in
-`test-results/artifact-motion/`. No project dependency is added for this QA.
+`.internal/test-results/artifact-motion/`. No project dependency is added for this QA.
 
 ## Android
 

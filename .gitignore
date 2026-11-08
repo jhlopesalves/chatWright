@@ -21,6 +21,9 @@ keystore.properties
 # Historical specifications and working notes stay local.
 /docs/
 
+# Private development workspace
+/.internal/
+
 # Credentials and signing material
 .env
 .env.*

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const output = resolve(process.env.QA_OUTPUT || 'test-results/explainer-motion');
+const output = resolve(process.env.QA_OUTPUT || '.internal/test-results/explainer-motion');
 const base = process.env.QA_BASE_URL || 'http://127.0.0.1:1420';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({

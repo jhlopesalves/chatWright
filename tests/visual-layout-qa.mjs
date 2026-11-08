@@ -7,7 +7,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const baseUrl = process.env.QA_BASE_URL || 'http://127.0.0.1:1420';
-const output = resolve(process.env.QA_OUTPUT || 'test-results/visual-layout');
+const output = resolve(process.env.QA_OUTPUT || '.internal/test-results/visual-layout');
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   executablePath: process.env.QA_CHROMIUM || '/usr/bin/google-chrome',

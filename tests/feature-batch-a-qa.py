@@ -22,7 +22,7 @@ CSP = (
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-url', default='http://127.0.0.1:1420')
-    parser.add_argument('--output', type=Path, default=Path('test-results/feature-batch-a'))
+    parser.add_argument('--output', type=Path, default=Path('.internal/test-results/feature-batch-a'))
     parser.add_argument('--chromium', default='/usr/bin/google-chrome')
     parser.add_argument('--security-only', action='store_true')
     args = parser.parse_args()
