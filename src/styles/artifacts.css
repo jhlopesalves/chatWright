@@ -12,7 +12,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--color-surface);
+  background: var(--color-header);
   border-left: 1px solid var(--color-border-structural);
 }
 .artifact-heading,
@@ -55,8 +55,8 @@
   background: var(--color-hover);
 }
 .artifact-tabs button[aria-selected='true'] {
-  background: var(--color-selected);
-  color: var(--color-text-primary);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-ink);
   font-weight: var(--weight-semibold);
 }
 .artifact-sandbox-note {
@@ -79,7 +79,7 @@
 }
 .artifact-preview {
   display: grid;
-  background: var(--color-surface-subtle);
+  background: var(--color-edge);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -170,6 +170,7 @@
   width: 100%;
   min-height: 120px;
   max-height: 45dvh;
+  font-family: var(--font-reading);
   font-size: var(--chat-font-size);
 }
 .historical-edit-actions {

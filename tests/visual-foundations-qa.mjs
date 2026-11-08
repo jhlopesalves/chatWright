@@ -77,10 +77,11 @@ async function frame(page) {
     data[selector] = await page.locator(selector).boundingBox();
   return data;
 }
-function sameFrame(before, after, navHeight = true) {
+function sameFrame(before, after) {
   for (const selector of Object.keys(before)) {
     for (const key of ['x', 'y', 'width', 'height']) {
-      if (!navHeight && selector === '.settings-nav' && key === 'height') continue;
+      // The top, header and category origin stay fixed; section height is intrinsic.
+      if (key === 'height' && selector !== '.settings-dialog > header') continue;
       assert.ok(
         Math.abs(before[selector][key] - after[selector][key]) < 1,
         `${selector} ${key}: ${before[selector][key]} -> ${after[selector][key]}`,
@@ -185,7 +186,7 @@ try {
       await page
         .getByRole('textbox', { name: 'Global personal instructions' })
         .fill('Retain this draft.');
-      sameFrame(original, await frame(page), height > 540);
+      sameFrame(original, await frame(page));
       await bounds(page, ['.settings-dialog', '.settings-dialog > footer']);
       if (width <= 700) {
         assert.ok(

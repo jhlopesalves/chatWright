@@ -289,6 +289,13 @@ PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/artifact-motion-qa.mj
 PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node tests/provider-switch-qa.mjs
 ```
 
+The same installation runs `tests/branding-qa.mjs`,
+`tests/chatwright-redesign-qa.mjs` and `tests/visual-foundations-qa.mjs`. Generate
+the icon proofs before the branding check. JavaScript checks accept `QA_OUTPUT`
+and Python checks accept `--output`; their defaults are under
+`.internal/test-results/`. `QA_ICON_PROOFS` overrides the branding check's input
+HTML path when the icon proofs were generated elsewhere.
+
 The harness measures actual CSS transition midpoints and retains start, middle
 and end screenshots, a playback recording and results in
 `.internal/test-results/artifact-motion/`. No project dependency is added for this QA.

@@ -24,12 +24,17 @@
 .dialog.wide {
   width: min(800px, 100%);
 }
+/* Keep the top origin independent of the active section's intrinsic height. */
+.settings-backdrop {
+  --settings-top: clamp(16px, 7dvh, 72px);
+  align-items: start;
+  padding-top: var(--settings-top);
+}
 .dialog.settings-dialog {
-  width: min(760px, calc(100vw - 32px));
-  /* Section content and the optional save footer share one stable frame. */
-  height: clamp(560px, 80dvh, 680px);
-  min-height: min(560px, calc(100dvh - 2 * var(--space-4)));
-  max-height: calc(100dvh - 2 * var(--space-4));
+  width: min(800px, 100%);
+  height: auto;
+  min-height: 0;
+  max-height: calc(100dvh - var(--settings-top) - var(--space-4));
 }
 .dialog header,
 .dialog footer {
@@ -40,6 +45,8 @@
   gap: 10px;
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-header);
+  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
 }
 .dialog footer > div {
   display: flex;
@@ -60,6 +67,7 @@
   border-top: 1px solid var(--color-border-subtle);
   border-bottom: 0;
   justify-content: flex-end;
+  border-radius: 0 0 var(--radius-dialog) var(--radius-dialog);
 }
 .dialog-body {
   overflow: auto;
@@ -215,15 +223,21 @@
 }
 .settings-layout {
   display: grid;
-  grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-columns: 172px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-6);
-  flex: 1;
+  gap: 0;
+  background: var(--color-navigation);
+  border-radius: 0 0 var(--radius-dialog) var(--radius-dialog);
+  overflow: hidden;
+  flex: 1 1 auto;
   min-height: 0;
 }
 .settings-dialog .dialog-body {
-  flex: 1;
+  padding: 0;
+  flex: 0 1 auto;
   overflow: hidden;
+  scrollbar-gutter: auto;
+  gap: 0;
 }
 .settings-history-actions {
   display: flex;
@@ -234,7 +248,9 @@
 .settings-nav {
   display: flex;
   flex-direction: column;
-  align-self: start;
+  align-self: stretch;
+  padding: var(--space-5) var(--space-3);
+  background: var(--color-navigation);
   gap: var(--space-1);
   max-height: 100%;
   overflow-y: auto;
@@ -257,23 +273,33 @@
   background: var(--color-hover);
 }
 .scope-switch button[aria-pressed='true'] {
-  color: var(--color-text-primary);
-  background: var(--color-selected);
+  color: var(--color-accent-ink);
+  background: var(--color-accent-subtle);
   font-weight: var(--weight-medium);
 }
 .settings-nav button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex: none;
   padding: var(--space-field) var(--space-2);
   min-height: var(--control-height);
 }
 .settings-nav button[aria-pressed='true'] {
-  color: var(--color-text-primary);
-  background: var(--color-selected);
+  color: var(--color-navigation-text);
+  background: var(--color-navigation-selected);
   font-weight: var(--weight-medium);
+}
+.settings-nav button[aria-pressed='true']:hover {
+  background: var(--color-navigation-selected-hover);
 }
 .settings-nav button:focus-visible {
   outline-offset: -2px;
 }
 .settings-content {
+  background: var(--color-surface);
+  border-left: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -282,7 +308,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: var(--space-field) var(--space-2) var(--space-2) var(--space-1);
+  padding: var(--space-6);
 }
 /* Scroll the section rather than shrinking its fields to fit the frame. */
 .settings-content > * {
@@ -356,6 +382,9 @@
   padding-top: var(--space-3);
 }
 .scope-switch {
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-control);
+  padding: var(--space-1);
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -368,7 +397,7 @@
   gap: var(--space-6);
 }
 .usage-cost-card {
-  background: var(--color-surface-subtle);
+  background: var(--color-accent-subtle);
   border-radius: var(--radius-card);
   padding: var(--space-5);
 }
@@ -639,7 +668,8 @@
   background: var(--color-hover);
 }
 .command-results button.active {
-  background: var(--color-selected);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-ink);
 }
 .pdf-preview {
   border: 0;

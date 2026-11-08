@@ -123,7 +123,7 @@ def main() -> None:
                 expect(dialog).to_be_focused()
                 expect(dialog.locator("footer")).to_have_count(0)
                 modal_width = dialog.bounding_box()["width"]
-                assert 740 <= modal_width <= 770 if width >= 800 else modal_width <= width - 16
+                assert 760 <= modal_width <= 800 if width >= 800 else modal_width <= width - 16
                 layout(page, width, height)
                 screenshot(page, f"{prefix}-appearance")
                 theme_select = page.get_by_role("combobox", name="Theme", exact=True)

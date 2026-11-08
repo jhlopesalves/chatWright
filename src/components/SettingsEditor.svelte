@@ -134,7 +134,11 @@
       {#each sections as item}<button
           type="button"
           aria-pressed={section === item.id}
-          onclick={() => (section = item.id)}>{item.label}</button
+          onclick={() => (section = item.id)}
+          ><span>{item.label}</span>{#if section === item.id}<span
+              class="navigation-check"
+              aria-hidden="true"><Icon name="check" size={14} /></span
+            >{/if}</button
         >{/each}
     </nav>
     <section

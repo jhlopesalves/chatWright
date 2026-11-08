@@ -17,13 +17,14 @@ button,
 input,
 textarea {
   font: inherit;
+  font-family: var(--font-chrome);
 }
 button {
   cursor: pointer;
   touch-action: manipulation;
   font-size: var(--text-control);
   font-weight: var(--weight-medium);
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   transition:
     background-color 140ms ease,
     border-color 140ms ease,
@@ -37,7 +38,7 @@ button:disabled {
 input,
 textarea {
   background: var(--color-surface);
-  border: 1px solid var(--color-border-structural);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-control);
   color: var(--color-text-primary);
   padding: var(--space-2) var(--space-3);
@@ -130,8 +131,13 @@ label textarea {
   cursor: pointer;
 }
 .select-listbox [aria-selected='true'] {
-  background: var(--color-selected);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-ink);
   font-weight: var(--weight-medium);
+}
+input:not([type='checkbox']):not([type='radio']):focus-visible,
+.select-trigger[aria-expanded='true'] {
+  border-color: var(--color-field-border);
 }
 .select-listbox .active {
   background: var(--color-hover);

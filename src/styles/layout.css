@@ -13,8 +13,9 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--color-border-subtle);
+  border-right: 1px solid var(--color-navigation-border);
   background: var(--color-navigation);
+  scrollbar-color: var(--color-navigation-border) var(--color-navigation);
 }
 .navigation.collapsed {
   display: none;
@@ -55,18 +56,19 @@
   width: 100%;
   min-height: 42px;
   margin: 0 0 var(--space-3);
-  color: var(--color-text-primary);
+  color: var(--brand-on-blue);
   border-radius: var(--radius-row);
   padding: var(--space-2) var(--space-3);
   text-align: left;
   font-size: var(--text-nav);
   font-weight: var(--weight-medium);
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--brand-blue);
+  background: var(--brand-blue);
   justify-content: flex-start;
 }
 .new-chat:hover {
-  background: var(--color-hover);
+  background: var(--brand-blue-hover);
+  border-color: var(--brand-blue-hover);
 }
 .section-head {
   display: flex;
@@ -190,7 +192,7 @@
   background: var(--color-hover);
 }
 .conversation-nav-row.active {
-  background: var(--color-selected);
+  background: var(--color-navigation-selected);
 }
 .conversation-nav-item {
   display: flex;
@@ -232,7 +234,7 @@
   color: var(--color-text-secondary);
 }
 .conversation-nav-item.child.active {
-  color: var(--color-text-primary);
+  color: var(--color-navigation-text);
 }
 .conversation-nav-item small {
   overflow: hidden;
@@ -246,8 +248,24 @@
   background: var(--color-hover);
 }
 .conversation-nav-item.active {
-  background: var(--color-selected);
+  background: var(--color-navigation-selected);
+  color: var(--color-navigation-text);
   font-weight: var(--weight-medium);
+}
+/* A quiet check communicates selection without relying on two similar fills. */
+.navigation-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--color-navigation-text);
+}
+.conversation-nav-row.active:hover,
+.conversation-nav-item.active:hover {
+  background: var(--color-navigation-selected-hover);
+}
+/* The row owns selection; its child remains transparent beside contextual actions. */
+.conversation-nav-row.active .conversation-nav-item {
+  background: transparent;
 }
 .child-action,
 .show-more {
@@ -274,7 +292,7 @@
 }
 .nav-bottom {
   display: flex;
-  border-top: 1px solid var(--color-border-subtle);
+  border-top: 1px solid var(--color-navigation-border);
   padding: var(--space-2) var(--space-3);
   gap: var(--space-2);
 }
@@ -309,6 +327,8 @@
 }
 .navigation .search {
   width: 100%;
+  background: var(--color-navigation-hover);
+  border-color: var(--color-navigation-muted);
   margin-bottom: var(--space-3);
 }
 .history-filter {
@@ -400,7 +420,7 @@
   border-bottom: 1px solid var(--color-border-subtle);
   position: relative;
   z-index: 4;
-  background: var(--color-app);
+  background: var(--color-header);
 }
 .chat-heading {
   min-width: 0;
@@ -453,17 +473,18 @@
 .stop,
 .danger-button {
   border-radius: var(--radius-control);
-  border: 1px solid var(--color-border-structural);
+  border: 1px solid transparent;
   padding: var(--space-2) var(--space-3);
   min-height: var(--control-height);
-  background: var(--color-surface);
+  background: var(--color-surface-subtle);
   color: var(--color-text-primary);
   white-space: nowrap;
 }
 .secondary:hover:not(:disabled) {
   background: var(--color-hover);
 }
-.primary {
+.primary,
+.stop {
   background: var(--color-accent);
   border-color: var(--color-accent);
   color: var(--color-on-accent);
@@ -471,12 +492,19 @@
   font-weight: var(--weight-semibold);
 }
 .primary:hover:not(:disabled),
+.stop:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+.primary:disabled {
+  background: var(--color-selected);
+  border-color: transparent;
+  color: var(--color-text-secondary);
+  box-shadow: none;
+  opacity: 0.65;
+}
 .danger-button:hover:not(:disabled) {
   filter: brightness(0.94);
-}
-.stop {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
 }
 .model-picker {
   position: relative;
@@ -496,6 +524,15 @@
   min-height: var(--control-height);
   min-width: 0;
   gap: var(--space-2);
+}
+.model-trigger[aria-expanded='true'],
+.chat-context .model-trigger[aria-expanded='true'] {
+  background: var(--color-accent-subtle);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-ink);
+}
+.chat-context .model-trigger[aria-expanded='true'] span {
+  color: inherit;
 }
 .model-trigger span {
   white-space: nowrap;
@@ -562,7 +599,8 @@
   background: var(--color-hover);
 }
 .model-results button.chosen {
-  background: var(--color-selected);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-ink);
 }
 .model-results button:focus-visible {
   outline-offset: -2px;
@@ -664,7 +702,7 @@
 }
 .composer {
   background: var(--color-surface);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-field-border);
   box-shadow: var(--shadow-composer);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -677,6 +715,7 @@
   outline-offset: 2px;
 }
 .composer textarea {
+  font-family: var(--font-reading);
   grid-column: 1;
   font-size: var(--chat-font-size);
   border: 0;

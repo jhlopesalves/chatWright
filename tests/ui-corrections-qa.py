@@ -35,9 +35,10 @@ def main() -> None:
         )
         page.get_by_role("textbox", name="Message", exact=True).wait_for()
         page.evaluate("document.fonts.ready")
-        page.evaluate('document.fonts.load("italic 400 16px Inter")')
+        page.evaluate("""document.fonts.load('italic 400 16px "Source Sans 3"')""")
         assert page.evaluate(
-            'document.fonts.check("400 16px Inter") && document.fonts.check("italic 400 16px Inter")'
+            """document.fonts.check('400 16px Manrope') &&
+            document.fonts.check('italic 400 16px "Source Sans 3"')"""
         )
         expect(page.locator("vite-error-overlay")).to_have_count(0)
         return page

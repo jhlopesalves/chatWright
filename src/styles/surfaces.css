@@ -20,8 +20,8 @@
 .composer .capability-trigger {
   width: var(--icon-control-size);
   height: var(--icon-control-size);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-surface);
+  border: 1px solid transparent;
+  background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
   border-radius: 50%;
 }
@@ -45,20 +45,19 @@
 }
 .composer-chip {
   border: 1px solid transparent;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-primary);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-ink);
   border-radius: 999px;
   min-height: 30px;
   padding: 4px 8px 4px 10px;
-  font-size: 0.8125rem;
+  font-size: var(--text-section);
   font-weight: var(--weight-medium);
   line-height: 20px;
   gap: 6px;
   white-space: nowrap;
 }
-.composer-chip:hover {
+.composer-chip:hover:not(:disabled) {
   background: var(--color-selected);
-  border-color: var(--color-border-subtle);
 }
 .chip-symbol,
 .chip-remove {
@@ -68,13 +67,13 @@
   flex: none;
 }
 .chip-symbol {
-  color: var(--color-text-secondary);
+  color: inherit;
 }
 .chip-remove {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  color: var(--color-text-tertiary);
+  color: inherit;
 }
 .composer-chip:hover .chip-remove,
 .composer-chip:focus-visible .chip-remove {
@@ -119,7 +118,7 @@
 .capability-selected {
   display: inline-flex;
   opacity: 0;
-  color: var(--color-text-secondary);
+  color: var(--color-accent-ink);
 }
 .capability-selected.chosen {
   opacity: 1;
@@ -158,7 +157,11 @@
   cursor: default;
 }
 .capability-menu button[aria-checked='true'] {
-  background: var(--color-surface-subtle);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-ink);
+}
+.capability-menu button[aria-checked='true'] .capability-symbol {
+  color: inherit;
 }
 .message-mode-provenance {
   font-size: var(--text-meta);
@@ -217,6 +220,7 @@
 }
 .surface-description,
 .activity-prompt {
+  font-family: var(--font-reading);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.55;

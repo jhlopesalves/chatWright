@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Conversation, ConversationAction } from '../lib/types';
   import ConversationActions from './ConversationActions.svelte';
+  import Icon from './Icon.svelte';
 
   export let conversation: Conversation;
   export let selected: boolean;
@@ -21,6 +22,9 @@
     onclick={() => onSelect(conversation.id)}
   >
     <span class="conversation-nav-title">{conversation.title}</span>
+    {#if selected}<span class="navigation-check" aria-hidden="true"
+        ><Icon name="check" size={14} /></span
+      >{/if}
     {#if assistantName}<small>{assistantName}</small>{/if}
   </button>
   <ConversationActions

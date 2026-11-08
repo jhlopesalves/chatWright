@@ -79,7 +79,7 @@
     overflow-wrap: anywhere;
   }
   label.selected {
-    background: var(--color-selected);
+    background: var(--color-accent-subtle);
   }
   label input[type='radio'] {
     width: auto;

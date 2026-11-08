@@ -1,4 +1,9 @@
+code,
+pre {
+  font-family: var(--font-code);
+}
 .markdown {
+  font-family: var(--font-reading);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -50,6 +55,7 @@
   border: 0;
 }
 .markdown .code-block figcaption {
+  font-family: var(--font-chrome);
   display: flex;
   justify-content: space-between;
   align-items: center;

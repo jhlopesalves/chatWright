@@ -126,7 +126,7 @@
 </script>
 
 <svelte:window onkeydown={keydown} />
-<div class="modal-backdrop" role="presentation">
+<div class="modal-backdrop" class:settings-backdrop={settingsLayout} role="presentation">
   <div
     bind:this={dialog}
     class:wide
