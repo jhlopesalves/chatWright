@@ -9,6 +9,7 @@
   export let showFooter = true;
   export let settingsLayout = false;
   export let usageLayout = false;
+  export let explorerLayout = false;
   let dialog: HTMLDivElement;
   let previousFocus: HTMLElement | null = null;
   let confirmDiscard = false;
@@ -77,6 +78,17 @@
     target?.focus();
   }
 
+  function visibleInDialog(element: HTMLElement): boolean {
+    // CSS can hide an entire responsive pane; descendants still report their
+    // own display value and must not become invisible focus-trap endpoints.
+    let ancestor: HTMLElement | null = element;
+    while (ancestor && ancestor !== dialog) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      ancestor = ancestor.parentElement;
+    }
+    return true;
+  }
   function keydown(event: KeyboardEvent) {
     if (
       document.querySelectorAll('.dialog').item(document.querySelectorAll('.dialog').length - 1) !==
@@ -97,7 +109,7 @@
         const closed = element.closest('details:not([open])');
         return (
           !element.closest('[hidden], [inert]') &&
-          getComputedStyle(element).display !== 'none' &&
+          visibleInDialog(element) &&
           (!closed || closed.querySelector('summary') === element)
         );
       });
@@ -132,6 +144,7 @@
     class:wide
     class:settings-dialog={settingsLayout}
     class:usage-dialog={usageLayout}
+    class:explorer-dialog={explorerLayout}
     class="dialog"
     role="dialog"
     tabindex="-1"

@@ -185,3 +185,41 @@ test('conversation route stays immutable through preflight and finalisation, the
   await event;
   await waitFor(() => expect(picker()).toHaveProperty('disabled', false));
 });
+
+test.each([true, false])(
+  'Explorer closes before provider consent and preserves acceptance=%s',
+  async (accept) => {
+    const user = userEvent.setup();
+    render(App);
+    await screen.findByRole('button', { name: /^Choose model:/ });
+    await user.click(screen.getByRole('button', { name: 'Explore models', exact: true }));
+    await user.type(screen.getByRole('searchbox'), 'GPT-6.1');
+    await user.click(screen.getByRole('button', { name: 'Use in this conversation' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Change provider' });
+    expect(screen.queryByRole('dialog', { name: 'Model Explorer' })).toBeNull();
+    expect(api.updateConversation).not.toHaveBeenCalled();
+    await user.click(
+      within(confirmation).getByRole('button', {
+        name: accept ? 'Change provider' : 'Cancel',
+        exact: true,
+      }),
+    );
+    if (accept) await waitFor(() => expect(api.updateConversation).toHaveBeenCalledOnce());
+    else expect(api.updateConversation).not.toHaveBeenCalled();
+  },
+);
+
+test('Explorer browsing leaves conversation untouched; new chat uses explicit route without changing remembered preference', async () => {
+  const user = userEvent.setup();
+  render(App);
+  await screen.findByRole('button', { name: /^Choose model:/ });
+  await user.click(screen.getByRole('button', { name: 'Explore models', exact: true }));
+  await user.type(screen.getByRole('searchbox'), 'GPT-6.1');
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Start new chat' }));
+  expect(await screen.findByRole('button', { name: /^Choose model: GPT-6.1 Sol/ })).toBeTruthy();
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'New chat', exact: true }));
+  expect(await screen.findByRole('button', { name: /^Choose model: Web model/ })).toBeTruthy();
+});

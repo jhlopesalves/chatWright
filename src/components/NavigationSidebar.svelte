@@ -31,6 +31,7 @@
   export let onConversationAction: (action: ConversationAction, conversation: Conversation) => void;
   export let onSettings: () => void;
   export let onUsage: () => void;
+  export let onExploreModels: (() => void) | undefined = undefined;
 
   type Section = 'assistants' | 'folders' | 'recents';
   type View = 'home' | 'all' | 'search';
@@ -591,7 +592,10 @@
       </div>
     {/if}
   </div>
-  <div class="nav-bottom">
+  <div class="nav-bottom" class:has-explorer={!!onExploreModels}>
+    {#if onExploreModels}<button class="nav-explore" onclick={onExploreModels}
+        ><Icon name="search" />Explore models</button
+      >{/if}
     <button onclick={onSettings}><Icon name="settings" />Settings</button>
     <button onclick={onUsage}><Icon name="usage" />Usage</button>
   </div>

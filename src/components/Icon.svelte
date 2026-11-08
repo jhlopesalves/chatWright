@@ -1,5 +1,6 @@
 <script lang="ts">
   export let name:
+    | 'star'
     | 'search'
     | 'plus'
     | 'folder'
@@ -32,6 +33,7 @@
     | 'check';
   export let size = 18;
   const paths: Record<typeof name, string[]> = {
+    star: ['M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z'],
     search: ['M21 21l-4.5-4.5', 'M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0'],
     plus: ['M12 5v14M5 12h14'],
     folder: ['M3 7V5h6l2 2h10v13H3Z'],

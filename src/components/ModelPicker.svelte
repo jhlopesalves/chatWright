@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import ModelDetails from './ModelDetails.svelte';
   import Icon from './Icon.svelte';
+  import ModelDetails from './ModelDetails.svelte';
   import { compatibilityError } from '../lib/attachments';
   import type { Attachment } from '../lib/types';
   import { providerName, type Model, type ProviderId } from '../lib/types';
-  import { catalogueGroups } from '../lib/model-catalogue';
+  import { catalogueGroups, reasoningCapability, toolCapability } from '../lib/model-catalogue';
+  import { modelPreferences, modelKey } from '../lib/model-preferences';
   import { modelPrices, tokenLimit } from '../lib/model-catalogue';
   import { supportsWeb } from '../lib/web';
   import type { WebMode } from '../lib/types';
@@ -15,22 +16,25 @@
   export let webMode: WebMode = 'off';
   export let modelId: string;
   export let providerId: ProviderId;
-  export let onSelect: (providerId: ProviderId, id: string) => void;
+  export let onSelect: (
+    providerId: ProviderId,
+    id: string,
+  ) => void | boolean | Promise<void | boolean>;
   export let onSettings: (() => void) | undefined = undefined;
+  export let onExplore: (() => void) | undefined = undefined;
+  const pickerId = `model-picker-${crypto.randomUUID()}`;
   let query = '';
-  let recent: string[] = [];
   let detail: Model | undefined;
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem('personal-chat-recent-models') ?? '[]');
-    if (Array.isArray(saved))
-      recent = saved.filter((value): value is string => typeof value === 'string').slice(0, 8);
-  } catch {
-    /* Optional local preference. */
-  }
-  const routeKey = (model: Model) => `${model.providerId}:${model.id}`;
+  $: favouriteModels = query.trim()
+    ? []
+    : $modelPreferences.favourites.flatMap((key) =>
+        models.filter((model) => modelKey(model) === key),
+      );
   $: recentModels = query.trim()
     ? []
-    : recent.flatMap((key) => models.filter((model) => routeKey(model) === key));
+    : $modelPreferences.recent.flatMap((key) =>
+        models.filter((model) => modelKey(model) === key && !favouriteModels.includes(model)),
+      );
   let open = false;
   $: if (disabled) open = false;
   let showUnverified = false;
@@ -55,8 +59,11 @@
     ...(query.trim() || showUnverified ? unverifiedDirect : []),
   ];
   $: filtered = [
+    ...favouriteModels,
     ...recentModels,
-    ...available.filter((model) => !recentModels.includes(model)),
+    ...available.filter(
+      (model) => !recentModels.includes(model) && !favouriteModels.includes(model),
+    ),
   ].slice(0, 80);
   export async function show() {
     if (disabled) return;
@@ -82,16 +89,11 @@
     open = false;
     if (restoreFocus) trigger?.focus();
   }
-  function select(model: Model) {
+  async function select(model: Model) {
     if (disabled) return;
-    recent = [routeKey(model), ...recent.filter((key) => key !== routeKey(model))].slice(0, 8);
-    try {
-      localStorage.setItem('personal-chat-recent-models', JSON.stringify(recent));
-    } catch {
-      /* Session-only fallback. */
-    }
-    onSelect(model.providerId, model.id);
+    const result = onSelect(model.providerId, model.id);
     close(true);
+    if ((await result) !== false) modelPreferences.remember(model);
   }
   function keydown(event: KeyboardEvent) {
     if (!open || event.isComposing) return;
@@ -104,7 +106,9 @@
       select(filtered[0]);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      const buttons = [...picker.querySelectorAll<HTMLButtonElement>('.model-results button')];
+      const buttons = [
+        ...picker.querySelectorAll<HTMLButtonElement>('.model-results .model-choice'),
+      ];
       if (!buttons.length) return;
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next =
@@ -205,62 +209,91 @@
         >{/if}
       <div class="model-results">
         {#each filtered as model, index (`${model.providerId}:${model.id}`)}
-          {#if index === 0 && recentModels.length}<h3>Recently used</h3>
-          {:else if index === recentModels.length || filtered[index - 1]?.providerId !== model.providerId}<h3
+          {#if index === 0 && favouriteModels.length}<h3>Favourites</h3>
+          {:else if index === favouriteModels.length && recentModels.length}<h3>Recently used</h3>
+          {:else if index === favouriteModels.length + recentModels.length || (index > favouriteModels.length + recentModels.length && filtered[index - 1]?.providerId !== model.providerId)}<h3
             >
               {providerName(model.providerId)}
             </h3>{/if}
-          <button
-            type="button"
-            class:chosen={model.providerId === providerId && model.id === modelId}
-            aria-pressed={model.providerId === providerId && model.id === modelId}
-            onclick={() => select(model)}
-            onfocus={() => (detail = model)}
-            onpointerenter={() => (detail = model)}
-          >
-            <div class="model-row-heading">
-              <strong>{model.name}</strong>{' '}<span>{providerName(model.providerId)}</span>
-            </div>
-            <div class="model-row-facts">
-              <small
-                >{model.contextLength
-                  ? tokenLimit(model.contextLength)
-                  : 'Context unknown'}{model.metadata?.inputModalities?.includes('image')
-                  ? ' · Image'
-                  : ''}{model.metadata?.inputModalities?.includes('file')
-                  ? ' · PDF'
-                  : ''}{supportsWeb(model) ? ' · Web' : ''}</small
-              ><small class="model-row-price"
-                >{modelPrices(model)
-                  .filter((price) => / (input|output)$/.test(price))
-                  .join(' / ') || 'Pricing unverified'}</small
-              >
-            </div>
-            {#if model.providerId === 'openai' && model.responsesCompatible !== true}<small
-                class="unknown">Compatibility/pricing unverified</small
-              >{/if}
-            {#if compatibilityError(model, requiredInput)}<small class="unknown"
-                >Incompatible with this conversation’s attachments</small
-              >{/if}
-            {#if webMode === 'auto' && !supportsWeb(model)}<small class="unknown"
-                >Web unavailable for this model/route</small
-              >{/if}
-          </button>
+          <div class="quick-model-row">
+            <button
+              type="button"
+              class="model-choice"
+              class:chosen={model.providerId === providerId && model.id === modelId}
+              aria-pressed={model.providerId === providerId && model.id === modelId}
+              onclick={() => select(model)}
+              onfocus={() => (detail = model)}
+              onpointerenter={() => (detail = model)}
+            >
+              <div class="model-row-heading">
+                <strong id={`${pickerId}-${index}`}>{model.name}</strong>{' '}<span
+                  >{providerName(model.providerId)}</span
+                >
+              </div>
+              <div class="model-row-facts">
+                <small
+                  >{model.contextLength
+                    ? tokenLimit(model.contextLength)
+                    : 'Context unknown'}{model.metadata?.inputModalities?.includes('image')
+                    ? ' · Image'
+                    : ''}{model.metadata?.inputModalities?.includes('file')
+                    ? ' · PDF'
+                    : ''}{toolCapability(model) ? ' · Tools' : ''}{reasoningCapability(model)
+                    ? ' · Reasoning'
+                    : ''}{supportsWeb(model) ? ' · Web' : ''}</small
+                ><small class="model-row-price"
+                  >{modelPrices(model)
+                    .filter((price) => / (input|output)$/.test(price))
+                    .join(' / ') || 'Pricing unverified'}</small
+                >
+              </div>
+              {#if model.providerId === 'openai' && model.responsesCompatible !== true}<small
+                  class="unknown">Compatibility/pricing unverified</small
+                >{/if}
+              {#if compatibilityError(model, requiredInput)}<small class="unknown"
+                  >Incompatible with this conversation’s attachments</small
+                >{/if}
+              {#if webMode === 'auto' && !supportsWeb(model)}<small class="unknown"
+                  >Web unavailable for this model/route</small
+                >{/if}
+            </button>
+            <button
+              type="button"
+              class="quick-favourite"
+              aria-label={$modelPreferences.favourites.includes(modelKey(model))
+                ? 'Remove favourite'
+                : 'Favourite model'}
+              aria-describedby={`${pickerId}-${index}`}
+              aria-pressed={$modelPreferences.favourites.includes(modelKey(model))}
+              onclick={() => modelPreferences.toggleFavourite(model)}
+              title="Toggle favourite"><Icon name="star" size={16} /></button
+            >
+          </div>
         {:else}
           <p class="muted pad">No matching cached models.</p>
         {/each}
       </div>
       {#if detail}<ModelDetails model={detail} />{/if}
-      {#if onSettings}
+      {#if onSettings || onExplore}
         <div class="model-picker-footer">
-          <button
-            class="ghost model-settings-action"
-            type="button"
-            onclick={() => {
-              close(true);
-              onSettings?.();
-            }}><Icon name="settings" />Model settings</button
-          >
+          {#if onExplore}<button
+              class="ghost model-settings-action explore-action"
+              type="button"
+              onclick={() => {
+                close(true);
+                onExplore?.();
+              }}><Icon name="search" />Explore models<Icon name="forward" size={14} /></button
+            >{/if}
+          {#if onSettings}
+            <button
+              class="ghost model-settings-action"
+              type="button"
+              onclick={() => {
+                close(true);
+                onSettings?.();
+              }}><Icon name="settings" />Model settings</button
+            >
+          {/if}
         </div>
       {/if}
     </div>

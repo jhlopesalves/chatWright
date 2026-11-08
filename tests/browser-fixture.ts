@@ -1,4 +1,5 @@
 import { historyPage } from './history-fixture';
+import { explorerModels } from './model-explorer-fixtures';
 import { markStartup } from '../src/lib/startup-performance';
 /** Offline visual fixture: a separate Vite test entry, excluded from the app build.
  * Every provider/persistence action below is synthetic and costs nothing. */
@@ -485,6 +486,7 @@ if (query.get('catalogue') === 'full') {
     { ...fixtureModels[1], id: 'fixture-unverified', responsesCompatible: false },
   );
 }
+if (query.get('explorer') === 'full') fixtureModels.push(...explorerModels);
 const updates = {
   settings: async () => ({
     ...webSettings,

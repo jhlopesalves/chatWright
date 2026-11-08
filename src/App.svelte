@@ -28,6 +28,8 @@
   import { markStartup } from './lib/startup-performance';
   import { normaliseModelChange, normaliseSettings } from './lib/generation-settings';
   import ModelPicker from './components/ModelPicker.svelte';
+  import ModelExplorer from './components/ModelExplorer.svelte';
+  import { modelKey, modelPreferences } from './lib/model-preferences';
   import GenerationEditor from './components/GenerationEditor.svelte';
   import AssistantEditor from './components/AssistantEditor.svelte';
   import SettingsEditor from './components/SettingsEditor.svelte';
@@ -88,6 +90,8 @@
   let assistantEditor: Assistant | 'new' | null = null;
   let settingsOpen = false;
   let usageOpen = false;
+  let explorerOpen = false;
+  let cataloguePending = 0;
   let conversationSettingsOpen = false;
   let movingConversation: Conversation | null = null;
   let conversationSettingsDraft: GenerationSettings = {};
@@ -325,6 +329,7 @@
   async function refreshModels(providerId: ProviderId) {
     const request = (catalogueRequests.get(providerId) ?? 0) + 1;
     catalogueRequests.set(providerId, request);
+    cataloguePending++;
     refreshing = true;
     error = '';
     try {
@@ -337,7 +342,8 @@
     } catch (e) {
       error = errorText(e);
     } finally {
-      refreshing = false;
+      cataloguePending--;
+      refreshing = cataloguePending > 0;
     }
   }
   async function saveSettings(
@@ -425,18 +431,32 @@
       error = errorText(e);
     }
   }
-  async function newConversation(assistantId: string | null = null) {
+  async function newConversation(
+    assistantId: string | null = null,
+    routeOverride: [ProviderId, string] | null = null,
+  ) {
     try {
       const assistant = assistants.find((item) => item.id === assistantId);
       if (assistantId && !assistant) throw new Error('Assistant no longer exists');
       const configured = (id: ProviderId) =>
         id === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey;
+      if (
+        routeOverride &&
+        (!configured(routeOverride[0]) ||
+          !models.some(
+            (model) => model.providerId === routeOverride[0] && model.id === routeOverride[1],
+          ))
+      )
+        throw new Error(
+          'This model is no longer available. Refresh the catalogue or configure its provider.',
+        );
       const preferred =
-        quickRoute &&
+        routeOverride ??
+        (quickRoute &&
         configured(quickRoute[0]) &&
         models.some((m) => m.providerId === quickRoute![0] && m.id === quickRoute![1])
           ? quickRoute
-          : null;
+          : null);
       const fallback = models.find((m) => configured(m.providerId));
       if (!assistantId && !preferred && !fallback) {
         settingsOpen = true;
@@ -458,6 +478,10 @@
         ),
       });
       await openConversation(id);
+      const usedModel = models.find(
+        (model) => model.providerId === route[0] && model.id === route[1],
+      );
+      if (usedModel) modelPreferences.remember(usedModel);
     } catch (e) {
       error = errorText(e);
     }
@@ -465,7 +489,7 @@
   async function patchConversation(id: string, patch: ConversationPatch) {
     try {
       const changesRoute = patch.providerId !== undefined || patch.modelId !== undefined;
-      if (changesRoute && isSending(id)) return;
+      if (changesRoute && isSending(id)) return false;
       const previous = allConversations.find((chat) => chat.id === id);
       if (
         previous &&
@@ -484,7 +508,7 @@
             confirmLabel: 'Change provider',
           })) === null
         )
-          return;
+          return false;
       }
       if (previous && (patch.providerId !== undefined || patch.modelId !== undefined)) {
         const provider = patch.providerId ?? previous.providerId;
@@ -501,12 +525,34 @@
         };
       }
       // Consent/history lookup can yield while a send starts in this conversation.
-      if (changesRoute && isSending(id)) return;
+      if (changesRoute && isSending(id)) return false;
       const updated = await session.patch(id, patch);
+      if (changesRoute) {
+        const usedModel = models.find(
+          (model) => model.providerId === updated.providerId && model.id === updated.modelId,
+        );
+        if (usedModel) modelPreferences.remember(usedModel);
+      }
       if (!updated.assistantId) quickRoute = [updated.providerId, updated.modelId];
+      return true;
     } catch (e) {
       error = errorText(e);
+      return false;
     }
+  }
+  async function exploreModels() {
+    drawerOpen = false;
+    // Let the mobile drawer restore its opener before the dialog captures focus.
+    await tick();
+    explorerOpen = true;
+  }
+  async function useExplorerModel(model: Model, newChat = false) {
+    const conversationId = currentConversation?.id;
+    explorerOpen = false;
+    await tick();
+    if (newChat) await newConversation(null, [model.providerId, model.id]);
+    else if (conversationId)
+      await patchConversation(conversationId, { providerId: model.providerId, modelId: model.id });
   }
   async function moveConversation(id: string, folderId: string | null) {
     await session.patch(id, { folderId });
@@ -941,6 +987,7 @@
       onConversationAction={conversationAction}
       onSettings={() => (settingsOpen = true)}
       onUsage={showUsage}
+      onExploreModels={exploreModels}
     />
     {#if drawerOpen}<button
         class="drawer-shade mobile-only"
@@ -973,6 +1020,7 @@
                 modelId={currentConversation.modelId}
                 onSelect={(providerId, modelId) =>
                   patchConversation(currentConversation!.id, { providerId, modelId })}
+                onExplore={exploreModels}
                 onSettings={() => editConversationSettings(currentConversation!)}
               />
             </div>
@@ -1116,6 +1164,34 @@
       ><Icon name="close" /></button
     >
   </div>{/if}
+{#if explorerOpen}<ModelExplorer
+    {models}
+    {refreshing}
+    configuredProviders={(['openrouter', 'openai'] as ProviderId[]).filter((provider) =>
+      provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey,
+    )}
+    currentAvailable={!!currentConversation}
+    currentBusy={currentSending}
+    currentLoading={messagesLoading}
+    currentKey={currentConversation
+      ? modelKey({ providerId: currentConversation.providerId, id: currentConversation.modelId })
+      : ''}
+    {requiredInput}
+    modes={selectedModes}
+    webMode={currentConversation?.webMode ?? 'off'}
+    onClose={() => (explorerOpen = false)}
+    onUse={(model) => useExplorerModel(model)}
+    onNewChat={(model) => useExplorerModel(model, true)}
+    onSettings={async () => {
+      explorerOpen = false;
+      await tick();
+      settingsOpen = true;
+    }}
+    onRefresh={async (provider) => {
+      await refreshModels(provider);
+      if (error) throw new Error(error);
+    }}
+  />{/if}
 {#if assistantEditor}<AssistantEditor
     assistant={assistantEditor === 'new' ? null : assistantEditor}
     {models}
