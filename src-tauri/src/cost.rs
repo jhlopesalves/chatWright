@@ -48,6 +48,19 @@ pub fn estimate(completion: &Completion, pricing: &Value, per_token: bool) -> Op
         return None;
     }
 
+    // Ancillary per-request/image fees and malformed rules cannot be recovered
+    // from token buckets. Retain unknown cost rather than undercounting them.
+    if pricing
+        .get("overrides")
+        .is_some_and(|rules| !rules.is_array())
+        || (per_token
+            && ["request", "image"]
+                .iter()
+                .any(|key| pricing.get(key).is_some() && rate(pricing, key, true) != Some(0.0)))
+    {
+        return None;
+    }
+
     let applied = if let Some(long) = pricing.get("longContext") {
         if input > long["threshold"].as_i64()? {
             long
@@ -55,6 +68,24 @@ pub fn estimate(completion: &Completion, pricing: &Value, per_token: bool) -> Op
             pricing
         }
     } else if let Some(overrides) = pricing["overrides"].as_array() {
+        // Catalogue rules may contain time windows or future conditions. The
+        // estimator cannot reconstruct their request-time applicability.
+        if overrides.iter().any(|rule| {
+            rule.as_object().is_none_or(|fields| {
+                fields.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "min_prompt_tokens"
+                            | "prompt"
+                            | "completion"
+                            | "input_cache_read"
+                            | "input_cache_write"
+                    )
+                })
+            })
+        }) {
+            return None;
+        }
         overrides
             .iter()
             .filter(|rule| input >= rule["min_prompt_tokens"].as_i64().unwrap_or(i64::MAX))
@@ -298,6 +329,36 @@ mod tests {
             fetched_at: "2026-09-30".into(),
             metadata: json!({"pricing":pricing,
                 "provenance":{"kind":"openai-documentation","verifiedAt":"2026-09-30"}}),
+        }
+    }
+
+    #[test]
+    fn catalogue_rules_with_unresolved_conditions_do_not_produce_estimates() {
+        let done = Completion {
+            prompt_tokens: Some(100),
+            completion_tokens: Some(10),
+            cached_input_tokens: Some(0),
+            cache_write_input_tokens: Some(0),
+            ..Default::default()
+        };
+        for pricing in [
+            json!({"prompt":"0.01", "completion":"0.01", "request":"0.001"}),
+            json!({"prompt":"0.01", "completion":"0.01", "image":"0.1"}),
+            json!({"prompt":"0.01", "completion":"0.01", "overrides":{}}),
+        ] {
+            assert!(estimate(&done, &pricing, true).is_none());
+        }
+        for condition in [json!({"utc_start":900}), json!({"future_condition":true})] {
+            let mut rule = condition;
+            rule["min_prompt_tokens"] = json!(10);
+            rule["prompt"] = json!("0.1");
+            rule["completion"] = json!("0.1");
+            assert!(estimate(
+                &done,
+                &json!({"prompt":"0.01", "completion":"0.01", "overrides":[rule]}),
+                true
+            )
+            .is_none());
         }
     }
 

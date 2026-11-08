@@ -873,7 +873,7 @@ mod tests {
         let model = map_model(&entry, "2026-09-30").unwrap();
         assert_eq!(model.metadata["maxOutputTokens"], 8192);
         assert_eq!(model.metadata["pricing"]["input_cache_read"], "0.0000001");
-        assert!(model.metadata["pricing"].get("image").is_none());
+        assert_eq!(model.metadata["pricing"]["image"], "3");
         assert_eq!(model.metadata["provenance"]["kind"], "openrouter-api");
     }
     #[test]

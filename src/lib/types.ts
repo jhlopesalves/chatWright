@@ -249,15 +249,35 @@ export interface ModelPricing {
     cacheWrite?: number;
     output: number;
   };
+  /** OpenRouter rates are USD per token/request/unit; Direct rates are per million tokens. */
+  request?: string;
+  image?: string;
+  web_search?: string;
+  internal_reasoning?: string;
+  input_cache_write_1h?: string;
   overrides?: {
-    min_prompt_tokens: number;
-    prompt: string;
-    completion: string;
+    [key: string]: unknown;
+    min_prompt_tokens?: number;
+    utc_start?: number;
+    utc_end?: number;
+    utc_days?: string[];
+    prompt?: string;
+    completion?: string;
     input_cache_read?: string;
     input_cache_write?: string;
   }[];
 }
 export interface ModelMetadata {
+  description?: string | null;
+  created?: number | null;
+  knowledgeCutoff?: string | null;
+  expirationDate?: string | null;
+  canonicalSlug?: string | null;
+  author?: string | null;
+  authorSource?: 'model-id-namespace';
+  outputModalities?: string[];
+  supportedParametersKnown?: boolean;
+  pricingRulesUnknown?: boolean;
   tools?: { supportsFunctions: boolean | null; capabilitySource?: ModelProvenance };
   web?: {
     supportsTools: boolean | null;
