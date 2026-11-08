@@ -23,7 +23,8 @@
 
   export let models: Model[];
   export let configuredProviders: ProviderId[] = ['openrouter', 'openai'];
-  export let refreshing = false;
+  export let refreshingProviders: ProviderId[] = [];
+  export let refreshErrors: Partial<Record<ProviderId, string>> = {};
   export let currentAvailable = false;
   export let currentBusy = false;
   export let currentLoading = false;
@@ -50,7 +51,8 @@
   let inspectedKey = '';
   let detailVisible = false;
   let limit = 60;
-  let refreshError = '';
+  let localRefreshErrors: Partial<Record<ProviderId, string>> = {};
+  let localRefreshing: ProviderId[] = [];
   let detailHeading: HTMLHeadingElement;
   let resultsHeading: HTMLHeadingElement;
   $: matched = exploreModels(models, { query, provider, input, tools, reasoning, free, sort });
@@ -77,6 +79,7 @@
               webCompatibilityError(inspected, webMode) ||
               modeCompatibilityError(inspected, modes)
             : null;
+  $: refreshing = refreshingProviders.length > 0 || localRefreshing.length > 0;
   $: stale = catalogueStale(models);
   function resetFilters() {
     query = '';
@@ -100,11 +103,17 @@
     resultsHeading?.focus();
   }
   async function refresh(provider: ProviderId) {
-    refreshError = '';
+    localRefreshErrors = { ...localRefreshErrors, [provider]: '' };
+    localRefreshing = [...localRefreshing, provider];
     try {
       await onRefresh(provider);
     } catch (error) {
-      refreshError = error instanceof Error ? error.message : String(error);
+      localRefreshErrors = {
+        ...localRefreshErrors,
+        [provider]: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      localRefreshing = localRefreshing.filter((id) => id !== provider);
     }
   }
 </script>
@@ -192,10 +201,21 @@
           ><label><input type="checkbox" bind:checked={free} />Free tokens</label>
         </div>
       </details>
-      <details class="explorer-catalogue-panel" open={!narrowFilters}>
+      <details
+        class="explorer-catalogue-panel"
+        open={!narrowFilters ||
+          Object.values(refreshErrors).some(Boolean) ||
+          Object.values(localRefreshErrors).some(Boolean)}
+      >
         <summary
           >Catalogue <span
-            >{refreshing ? 'Refreshing…' : stale ? 'Refresh available' : 'Cached locally'}</span
+            >{refreshing
+              ? 'Refreshing…'
+              : stale
+                ? 'Refresh available'
+                : !models.length
+                  ? 'Not cached yet'
+                  : 'Cached locally'}</span
           ></summary
         >
         <div class="explorer-catalogue-status" aria-live="polite">
@@ -205,6 +225,12 @@
               Cached catalogue may be out of date. Refresh for current metadata.
             </p>{/if}
           {#each ['openrouter', 'openai'] as providerId}
+            {@const pending =
+              refreshingProviders.includes(providerId as ProviderId) ||
+              localRefreshing.includes(providerId as ProviderId)}
+            {@const failure =
+              refreshErrors[providerId as ProviderId] ||
+              localRefreshErrors[providerId as ProviderId]}
             <div>
               <span
                 >{providerName(providerId)}{!configuredProviders.includes(providerId as ProviderId)
@@ -212,15 +238,16 @@
                   : ''}</span
               ><button
                 class="ghost"
-                disabled={refreshing || !configuredProviders.includes(providerId as ProviderId)}
+                disabled={pending || !configuredProviders.includes(providerId as ProviderId)}
                 onclick={() => refresh(providerId as ProviderId)}
-                aria-label={`Refresh ${providerName(providerId)} models`}>Refresh</button
+                aria-label={`Refresh ${providerName(providerId)} models`}
+                >{pending ? 'Refreshing…' : failure ? 'Retry' : 'Refresh'}</button
               >
             </div>
+            {#if failure}<p class="error" role="alert">{failure}</p>{/if}
           {/each}
         </div>
       </details>
-      {#if refreshError}<p class="error" role="alert">{refreshError}</p>{/if}
       {#if configuredProviders.length < 2}<button
           class="ghost explorer-configure"
           onclick={onSettings}><Icon name="settings" size={16} />Configure providers</button

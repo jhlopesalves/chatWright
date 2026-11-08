@@ -268,6 +268,8 @@ export interface ModelPricing {
   }[];
 }
 export interface ModelMetadata {
+  /** Version of acquired catalogue metadata, independent of optional provider facts. */
+  catalogueRevision?: number | null;
   description?: string | null;
   created?: number | null;
   knowledgeCutoff?: string | null;

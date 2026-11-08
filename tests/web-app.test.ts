@@ -294,7 +294,10 @@ test('failed background catalogue refresh leaves cached route usable', async () 
   vi.mocked(api.refreshModels).mockRejectedValue(new Error('Catalogue offline'));
   render(App);
   await screen.findByRole('button', { name: 'Remove Web' });
-  await screen.findByText('Catalogue offline');
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Explore models', exact: true }));
+  await screen.findByText(/catalogue refresh failed:.*Catalogue offline/);
+  await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Message' }), 'Still usable');
   expect(screen.getByRole('button', { name: 'Send', exact: true })).toHaveProperty(
     'disabled',

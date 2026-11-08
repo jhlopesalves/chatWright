@@ -207,11 +207,11 @@ test('explicit actions use the inspected model and compatibility disables only c
 test('loading, refresh failure, missing providers and empty states remain operable', async () => {
   const user = userEvent.setup();
   const callbacks = props();
-  const { rerender } = render(ModelExplorer, { ...callbacks, refreshing: true });
+  const { rerender } = render(ModelExplorer, { ...callbacks, refreshingProviders: ['openrouter'] });
   expect(screen.getByRole('status').textContent).toContain('Cached models remain available');
   await rerender({
     ...callbacks,
-    refreshing: false,
+    refreshingProviders: [],
     onRefresh: vi.fn(async () => {
       throw new Error('Offline fixture');
     }),
@@ -235,4 +235,19 @@ test('Explorer keyboard focus is trapped and Escape requests close', async () =>
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close', exact: true }));
   await user.keyboard('{Escape}');
   expect(callbacks.onClose).toHaveBeenCalledOnce();
+});
+
+test('revision rather than optional facts controls metadata upgrades', () => {
+  const now = Date.now();
+  const current = {
+    ...explorerModel,
+    fetchedAt: new Date(now).toISOString(),
+    metadata: { catalogueRevision: 1 },
+  };
+  expect(catalogueStale([current], now)).toBe(false);
+  for (const catalogueRevision of [undefined, null, 0, NaN])
+    expect(catalogueStale([{ ...current, metadata: { catalogueRevision } }], now)).toBe(true);
+  expect(
+    catalogueStale([{ ...current, fetchedAt: new Date(now - 86400001).toISOString() }], now),
+  ).toBe(true);
 });

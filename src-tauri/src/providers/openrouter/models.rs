@@ -9,13 +9,9 @@ fn catalogue_pricing(pricing: &Value) -> Value {
     let mut selected = Map::new();
     if let Some(object) = pricing.as_object() {
         for (key, value) in object {
-            if key == "overrides"
-                || value
-                    .as_str()
-                    .is_some_and(|s| s.parse::<f64>().is_ok_and(|n| n.is_finite() && n >= 0.0))
-            {
-                selected.insert(key.clone(), value.clone());
-            }
+            // Keep malformed charges visible as unknown. Dropping them could
+            // make zero token rates look like a promise of a free request.
+            selected.insert(key.clone(), value.clone());
         }
     }
     Value::Object(selected)
@@ -61,6 +57,9 @@ fn reasoning_metadata(value: &Value) -> Option<Value> {
 /// Old cached catalogues can expose web capability without a network refresh.
 /// Tool support comes exclusively from provider metadata, never model names.
 pub fn annotate_model(model: &mut Model) {
+    if !model.metadata.is_object() {
+        model.metadata = json!({});
+    }
     let tools = model.supported_parameters.iter().any(|p| p == "tools");
     model.metadata["tools"] = json!({"supportsFunctions":if tools {Some(true)}else{None},"capabilitySource":{"kind":"openrouter-api","confidence":"provider-reported","sourceUrl":"https://openrouter.ai/api/v1/models","fetchedAt":model.fetched_at}});
     model.metadata["web"] = json!({"supportsTools":tools,"supportsWebSearch":tools,
@@ -130,6 +129,7 @@ pub(super) fn map_model(entry: &Value, time: &str) -> Option<Model> {
         responses_compatible: None,
         fetched_at: time.to_string(),
         metadata: json!({
+            "catalogueRevision":db::CATALOGUE_REVISION,
             "description":nonempty_text(&entry["description"]),
             "created":entry["created"].as_i64().filter(|n| *n > 0 && chrono::DateTime::from_timestamp(*n, 0).is_some()),
             "knowledgeCutoff":date(&entry["knowledge_cutoff"]),
@@ -179,6 +179,7 @@ mod tests {
         value["supported_parameters"] = json!(["tools", "reasoning"]);
         value["pricing"] = json!({"prompt":"0","completion":"0","request":"0.01", "web_search":"0.004", "overrides":[{"utc_start":900,"utc_end":1700,"utc_days":["monday"],"future_condition":"retain me","prompt":"0.0001"}]});
         let model = map_model(&value, "2026-11-08T12:00:00Z").unwrap();
+        assert_eq!(model.metadata["catalogueRevision"], db::CATALOGUE_REVISION);
         assert_eq!(model.metadata["description"], value["description"]);
         assert_eq!(model.metadata["created"], value["created"]);
         assert_eq!(model.metadata["knowledgeCutoff"], value["knowledge_cutoff"]);
@@ -209,6 +210,7 @@ mod tests {
             json!({"prompt":"", "completion":"-1", "request":true, "overrides":[null]});
         value["reasoning"] = json!({"supported_efforts":"high", "mandatory":"yes"});
         let model = map_model(&value, "cached").unwrap();
+        assert_eq!(model.metadata["catalogueRevision"], db::CATALOGUE_REVISION);
         assert!(model.context_length.is_none());
         for key in [
             "description",
@@ -219,7 +221,7 @@ mod tests {
         ] {
             assert!(model.metadata[key].is_null(), "{key}");
         }
-        assert_eq!(model.metadata["pricing"], json!({"overrides":[null]}));
+        assert_eq!(model.metadata["pricing"], value["pricing"]);
         assert_eq!(model.metadata["pricingRulesUnknown"], true);
         assert!(model.reasoning.is_none());
         assert!(model.metadata["tools"]["supportsFunctions"].is_null());
@@ -235,6 +237,7 @@ mod tests {
         let mut model = map_model(&value, "cached").unwrap();
         model.metadata = json!({"inputModalities":["text"], "description":"cached description", "pricing":{"prompt":"0"}});
         annotate_model(&mut model);
+        assert!(model.metadata.get("catalogueRevision").is_none());
         assert_eq!(model.metadata["description"], "cached description");
         assert_eq!(model.metadata["pricing"]["prompt"], "0");
         assert!(model.metadata["tools"]["supportsFunctions"].is_null());

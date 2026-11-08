@@ -13,6 +13,7 @@ export const explorerModel: Model = {
   responsesCompatible: null,
   fetchedAt: '2026-11-08T12:00:00Z',
   metadata: {
+    catalogueRevision: 1,
     description:
       'A synthetic text model for multilingual corpus analysis. Not a live model recommendation.',
     author: 'example',

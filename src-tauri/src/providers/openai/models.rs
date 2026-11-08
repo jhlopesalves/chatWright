@@ -37,6 +37,8 @@ pub(super) fn documented_entry(id: &str) -> Option<&'static Value> {
 
 /// Overlay local documentation knowledge on a Models API entry or old cache row.
 pub fn annotate_model(model: &mut Model) {
+    // Serving a local registry overlay must not mark an old acquisition as upgraded.
+    let catalogue_revision = model.metadata.get("catalogueRevision").cloned();
     let Some(known) = documented_entry(&model.id) else {
         model.supported_parameters.clear();
         model.reasoning = None;
@@ -44,7 +46,7 @@ pub fn annotate_model(model: &mut Model) {
         model.context_length = None;
         model.prompt_price = None;
         model.completion_price = None;
-        model.metadata = json!({"web":{"supportsTools":null,"supportsWebSearch":null,"capabilitySource":{"kind":"unverified"}},"provenance":{"kind":"openai-models-api","confidence":"unknown","fetchedAt":if model.fetched_at.is_empty() {None} else {Some(model.fetched_at.as_str())}}});
+        model.metadata = json!({"catalogueRevision":catalogue_revision,"web":{"supportsTools":null,"supportsWebSearch":null,"capabilitySource":{"kind":"unverified"}},"provenance":{"kind":"openai-models-api","confidence":"unknown","fetchedAt":if model.fetched_at.is_empty() {None} else {Some(model.fetched_at.as_str())}}});
         return;
     };
     model.responses_compatible = Some(true);
@@ -71,6 +73,7 @@ pub fn annotate_model(model: &mut Model) {
         })
     });
     model.metadata = json!({
+        "catalogueRevision":catalogue_revision,
         "tools":known["tools"],
         "inputModalities":known["inputModalities"],
         "inputProvenance":known["inputProvenance"],
@@ -123,7 +126,7 @@ pub async fn fetch_models(client: &reqwest::Client, key: &str) -> AppResult<Vec<
                 reasoning: None,
                 responses_compatible: None,
                 fetched_at: time.clone(),
-                metadata: json!({}),
+                metadata: json!({"catalogueRevision":db::CATALOGUE_REVISION}),
             })
         })
         .collect::<Vec<_>>();

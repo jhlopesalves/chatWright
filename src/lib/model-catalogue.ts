@@ -206,7 +206,11 @@ export function catalogueStale(models: Model[], now = Date.now()): boolean {
   return models.some(
     (model) =>
       !Number.isFinite(Date.parse(model.fetchedAt)) ||
-      now - Date.parse(model.fetchedAt) > 86_400_000,
+      now - Date.parse(model.fetchedAt) > 86_400_000 ||
+      // Mirrored by CATALOGUE_REVISION in db/models.rs. Only acquisition stamps
+      // this revision; local capability overlays must never upgrade stale rows.
+      !Number.isInteger(model.metadata?.catalogueRevision) ||
+      (model.metadata?.catalogueRevision ?? 0) < 1,
   );
 }
 

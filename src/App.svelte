@@ -30,6 +30,7 @@
   import ModelPicker from './components/ModelPicker.svelte';
   import ModelExplorer from './components/ModelExplorer.svelte';
   import { modelKey, modelPreferences } from './lib/model-preferences';
+  import { catalogueStale } from './lib/model-catalogue';
   import GenerationEditor from './components/GenerationEditor.svelte';
   import AssistantEditor from './components/AssistantEditor.svelte';
   import SettingsEditor from './components/SettingsEditor.svelte';
@@ -91,7 +92,8 @@
   let settingsOpen = false;
   let usageOpen = false;
   let explorerOpen = false;
-  let cataloguePending = 0;
+  let refreshingProviders: ProviderId[] = [];
+  let catalogueErrors: Partial<Record<ProviderId, string>> = {};
   let conversationSettingsOpen = false;
   let movingConversation: Conversation | null = null;
   let conversationSettingsDraft: GenerationSettings = {};
@@ -156,7 +158,7 @@
   function setComposerError(value: string, id = selectedConversationId) {
     if (id) composerErrors = new Map(composerErrors).set(id, value);
   }
-  const catalogueRequests = new Map<ProviderId, number>();
+  const catalogueRequests = new Map<ProviderId, Promise<void>>();
   let sidebarCollapsed = false;
   let commandOpen = false;
   let sidebar: NavigationSidebar;
@@ -165,7 +167,6 @@
   let conversationSettingsError = '';
   let error = '';
   let loading = true;
-  let refreshing = false;
   const streams = generation.streams;
   const completedMessageIds = generation.completed;
   const deletedConversationIds = generation.deleted;
@@ -265,13 +266,7 @@
           const configured =
             provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey;
           const cached = models.filter((model) => model.providerId === provider);
-          const stale =
-            !cached.length ||
-            cached.some(
-              (model) =>
-                !Number.isFinite(Date.parse(model.fetchedAt)) ||
-                Date.now() - Date.parse(model.fetchedAt) > 86_400_000,
-            );
+          const stale = !cached.length || catalogueStale(cached);
           if (configured && stale) providerRefreshes.push(refreshModels(provider));
         }
       }
@@ -326,25 +321,32 @@
       draftStore.remember(selectedConversationId, draft, draftAttachments);
     }
   }
-  async function refreshModels(providerId: ProviderId) {
-    const request = (catalogueRequests.get(providerId) ?? 0) + 1;
-    catalogueRequests.set(providerId, request);
-    cataloguePending++;
-    refreshing = true;
-    error = '';
-    try {
-      const refreshed = await api.refreshModels(providerId);
-      if (catalogueRequests.get(providerId) === request)
+  /** Coalesce a provider's refresh; other providers settle independently. */
+  function refreshModels(providerId: ProviderId): Promise<void> {
+    const pending = catalogueRequests.get(providerId);
+    if (pending) return pending;
+    refreshingProviders = [...refreshingProviders, providerId];
+    catalogueErrors = { ...catalogueErrors, [providerId]: '' };
+    const request = (async () => {
+      try {
+        const refreshed = await api.refreshModels(providerId);
+        // IPC returns the complete catalogue. Merge only this operation's provider
+        // so concurrent responses cannot restore another provider's old snapshot.
         models = [
           ...models.filter((model) => model.providerId !== providerId),
           ...refreshed.filter((model) => model.providerId === providerId),
         ];
-    } catch (e) {
-      error = errorText(e);
-    } finally {
-      cataloguePending--;
-      refreshing = cataloguePending > 0;
-    }
+      } catch (cause) {
+        const message = `${providerName(providerId)} catalogue refresh failed: ${errorText(cause)}. Cached models remain available. Retry when the provider is reachable.`;
+        catalogueErrors = { ...catalogueErrors, [providerId]: message };
+        throw new Error(message);
+      } finally {
+        refreshingProviders = refreshingProviders.filter((provider) => provider !== providerId);
+        catalogueRequests.delete(providerId);
+      }
+    })();
+    catalogueRequests.set(providerId, request);
+    return request;
   }
   async function saveSettings(
     instructions: string,
@@ -363,10 +365,18 @@
       maxWebToolCalls,
     );
     settingsOpen = false;
-    if (settings.hasOpenrouterKey && !models.some((m) => m.providerId === 'openrouter'))
-      await refreshModels('openrouter');
-    if (settings.hasOpenaiKey && !models.some((m) => m.providerId === 'openai'))
-      await refreshModels('openai');
+    // Refresh errors have their own provider state and must not masquerade as a
+    // failed Settings save after its persistence has already succeeded.
+    await Promise.allSettled(
+      (['openrouter', 'openai'] as const)
+        .filter(
+          (provider) =>
+            (provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey) &&
+            (!models.some((model) => model.providerId === provider) ||
+              catalogueStale(models.filter((model) => model.providerId === provider))),
+        )
+        .map(refreshModels),
+    );
     await monthlyUsage.refresh();
   }
   async function saveAssistant(input: AssistantInput) {
@@ -1166,7 +1176,8 @@
   </div>{/if}
 {#if explorerOpen}<ModelExplorer
     {models}
-    {refreshing}
+    {refreshingProviders}
+    refreshErrors={catalogueErrors}
     configuredProviders={(['openrouter', 'openai'] as ProviderId[]).filter((provider) =>
       provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey,
     )}
@@ -1187,10 +1198,7 @@
       await tick();
       settingsOpen = true;
     }}
-    onRefresh={async (provider) => {
-      await refreshModels(provider);
-      if (error) throw new Error(error);
-    }}
+    onRefresh={refreshModels}
   />{/if}
 {#if assistantEditor}<AssistantEditor
     assistant={assistantEditor === 'new' ? null : assistantEditor}
@@ -1206,10 +1214,7 @@
     {appearance}
     onAppearanceChange={changeAppearance}
     onSave={saveSettings}
-    onRefresh={async (providerId) => {
-      await refreshModels(providerId);
-      if (error) throw new Error(error);
-    }}
+    onRefresh={refreshModels}
     onHistory={showHistory}
     onClose={() => (settingsOpen = false)}
   />{/if}
