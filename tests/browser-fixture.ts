@@ -15,6 +15,7 @@ import type {
   Conversation,
   Message,
   Model,
+  Settings,
   StreamEvent,
 } from '../src/lib/types';
 import 'katex/dist/katex.min.css';
@@ -523,14 +524,45 @@ if (query.get('explorer') === 'stress')
     },
   });
 const catalogueAttempts = new Map<string, number>();
+let fixtureSettings: Settings = {
+  ...webSettings,
+  hasOpenaiKey: !['openai', 'all'].includes(query.get('unconfigured') ?? ''),
+  hasOpenrouterKey: !['openrouter', 'all'].includes(query.get('unconfigured') ?? ''),
+  ...(query.get('budget') === 'zero' ? { monthlyBudget: 0 } : {}),
+};
 const updates = {
-  settings: async () => ({
-    ...webSettings,
-    hasOpenaiKey: !['openai', 'all'].includes(query.get('unconfigured') ?? ''),
-    hasOpenrouterKey: !['openrouter', 'all'].includes(query.get('unconfigured') ?? ''),
-    ...(query.get('budget') === 'zero' ? { monthlyBudget: 0 } : {}),
-  }),
+  settings: async () => ({ ...fixtureSettings }),
+  saveSettings: async (
+    personalInstructions,
+    monthlyBudget,
+    openrouterKey,
+    openaiKey,
+    openrouterSearchEngine,
+    maxWebToolCalls,
+  ) => {
+    fixtureSettings = {
+      personalInstructions,
+      monthlyBudget,
+      hasOpenrouterKey: openrouterKey === null ? fixtureSettings.hasOpenrouterKey : !!openrouterKey,
+      hasOpenaiKey: openaiKey === null ? fixtureSettings.hasOpenaiKey : !!openaiKey,
+      openrouterSearchEngine,
+      maxWebToolCalls,
+    };
+    return { ...fixtureSettings };
+  },
   assistants: async () => fixtureAssistants,
+  saveAssistant: async (input) => {
+    const index = fixtureAssistants.findIndex((assistant) => assistant.id === input.id);
+    const saved: Assistant = {
+      ...input,
+      id: input.id ?? crypto.randomUUID(),
+      createdAt: fixtureAssistants[index]?.createdAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (index < 0) fixtureAssistants.push(saved);
+    else fixtureAssistants[index] = saved;
+    return saved;
+  },
   folders: async () =>
     query.has('showcase')
       ? showcase.folders
