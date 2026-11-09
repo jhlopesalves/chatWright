@@ -493,6 +493,7 @@ test('historical input blocks a text-only route even with an ordinary text draft
 test('unverified image capability stays selectable and is marked incompatible', async () => {
   render(ModelPicker, {
     models: [vision, unknown],
+    configuredProviders: ['openrouter'],
     modelId: vision.id,
     providerId: 'openrouter',
     requiredInput: [{ kind: 'image', originalName: 'photo.png' }],

@@ -5,6 +5,7 @@ import App from '../src/App.svelte';
 import { api } from '../src/lib/api';
 import { listen } from '@tauri-apps/api/event';
 import { historyPage } from './history-fixture';
+import type { Assistant } from '../src/lib/types';
 import {
   webConversation,
   webMessage,
@@ -33,6 +34,9 @@ vi.mock('../src/lib/api', () => ({
       'beginOperation',
       'releaseOperation',
       'generationResult',
+      'saveAssistant',
+      'saveSettings',
+      'startChat',
     ].map((name) => [name, vi.fn()]),
   ),
   errorText: (error: unknown) => String(error),
@@ -241,7 +245,7 @@ test.each(['accept', 'cancel', 'escape', 'close'])(
   },
 );
 
-test('App passes cached provider availability to both pickers and offers provider settings', async () => {
+test('App passes cached provider availability to the conversation picker and Explorer and offers provider settings', async () => {
   vi.mocked(api.settings).mockResolvedValue({ ...webSettings, hasOpenaiKey: false });
   const user = userEvent.setup();
   render(App);
@@ -287,4 +291,118 @@ test('Explorer browsing leaves conversation untouched; new chat uses explicit ro
   expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'New chat', exact: true }));
   expect(await screen.findByRole('button', { name: /^Choose model: Web model/ })).toBeTruthy();
+});
+
+test.each(['openai', 'openrouter'] as const)(
+  'unavailable %s assistant rejects a new chat without state changes, then works after provider configuration',
+  async (providerId) => {
+    const model = providerId === 'openai' ? directWebModel : webModel;
+    const catalogue = [webModel, sameProviderModel, directWebModel].map((entry) => ({
+      ...entry,
+      fetchedAt: new Date().toISOString(),
+      metadata: { ...entry.metadata, catalogueRevision: 1, controls: { maxOutput: true } },
+    }));
+    vi.mocked(api.models).mockResolvedValue(catalogue);
+    vi.mocked(api.refreshModels).mockResolvedValue(catalogue);
+    const assistant: Assistant = {
+      id: 'saved-tutor',
+      name: 'Saved tutor',
+      description: '',
+      avatar: '',
+      instructions: 'Retain instructions',
+      providerId,
+      modelId: model.id,
+      generationSettings: { max_completion_tokens: 500 },
+      createdAt: '2026-10-04',
+      updatedAt: '2026-10-04',
+    };
+    vi.mocked(api.assistants).mockResolvedValue([assistant]);
+    vi.mocked(api.settings).mockResolvedValue({
+      ...webSettings,
+      hasOpenaiKey: providerId !== 'openai',
+      hasOpenrouterKey: providerId !== 'openrouter',
+    });
+    vi.mocked(api.saveSettings).mockResolvedValue(webSettings);
+    const user = userEvent.setup();
+    render(App);
+    const current = await screen.findByRole('button', { name: /^Choose model:/ });
+    const currentLabel = current.getAttribute('aria-label');
+    const draft = screen.getByRole('textbox', { name: 'Message' });
+    await user.type(draft, 'Preserve my draft');
+    const navigation = screen.getByRole('complementary', { name: 'Navigation' });
+    const navigationBefore = navigation.textContent;
+    const recent = localStorage.getItem('personal-chat-recent-models');
+    const favourites = localStorage.getItem('personal-chat-favourite-models-v1');
+    await user.click(screen.getByRole('button', { name: 'New conversation with Saved tutor' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Settings → Providers');
+    expect(screen.getByRole('alert').textContent).toContain(
+      providerId === 'openai' ? 'OpenAI Direct' : 'OpenRouter',
+    );
+    expect(navigation.textContent).toBe(navigationBefore);
+    expect(current.getAttribute('aria-label')).toBe(currentLabel);
+    expect(draft).toHaveProperty('value', 'Preserve my draft');
+    expect(localStorage.getItem('personal-chat-recent-models')).toBe(recent);
+    expect(localStorage.getItem('personal-chat-favourite-models-v1')).toBe(favourites);
+    expect(api.updateConversation).not.toHaveBeenCalled();
+    expect(api.startChat).not.toHaveBeenCalled();
+    expect(api.saveAssistant).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Edit assistant Saved tutor' }));
+    const editor = within(screen.getByRole('dialog', { name: 'Edit assistant' }));
+    await user.click(editor.getByRole('button', { name: `Choose model: ${model.name}` }));
+    const picker = within(screen.getByRole('dialog', { name: 'Choose a model' }));
+    await user.type(picker.getByRole('textbox', { name: 'Search models' }), model.id);
+    const unavailable = picker.getByRole('button', { name: /Provider not configured/ });
+    expect(unavailable.getAttribute('aria-disabled')).toBe('true');
+    await user.click(unavailable);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Choose a model' })).toBeTruthy();
+    await user.click(picker.getByRole('button', { name: 'Configure providers' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    const region = within(
+      screen.getByRole('region', {
+        name: providerId === 'openai' ? 'OpenAI Direct settings' : 'OpenRouter settings',
+      }),
+    );
+    await user.type(region.getByLabelText('API key'), 'synthetic-test-key');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'New conversation with Saved tutor' }));
+    expect(await screen.findByText('Unsaved · Saved tutor')).toBeTruthy();
+    expect(screen.getByRole('button', { name: `Choose model: ${model.name}` })).toBeTruthy();
+    expect(api.startChat).not.toHaveBeenCalled();
+    expect(api.saveAssistant).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /^Choose model:/ }));
+    await user.click(screen.getByRole('button', { name: 'Model settings', exact: true }));
+    expect(screen.getByLabelText('Max output tokens')).toHaveProperty('value', '500');
+  },
+);
+
+test('Assistant Editor provider settings navigation honours unsaved changes', async () => {
+  vi.mocked(api.settings).mockResolvedValue({ ...webSettings, hasOpenaiKey: false });
+  const user = userEvent.setup();
+  render(App);
+  await screen.findByRole('button', { name: /^Choose model:/ });
+  await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
+  await user.click(screen.getByRole('menuitem', { name: 'New assistant' }));
+  await user.type(screen.getByLabelText('Name'), 'Unsaved tutor');
+  const configure = async () => {
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'New assistant' })).getByRole('button', {
+        name: /^Choose model:/,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Configure providers' }));
+    await screen.findByText('Discard unsaved changes?');
+  };
+  await configure();
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Unsaved tutor');
+  expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  await configure();
+  await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
 });

@@ -142,6 +142,7 @@ test('filtering and favouriting never select; shared favourites appear immediate
   const onSelect = vi.fn();
   render(ModelPicker, {
     models: explorerModels,
+    configuredProviders: ['openai', 'openrouter'],
     providerId: 'openrouter',
     modelId: explorerModel.id,
     onSelect,

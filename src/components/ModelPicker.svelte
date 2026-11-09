@@ -11,7 +11,7 @@
   import { supportsWeb } from '../lib/web';
   import type { WebMode } from '../lib/types';
   export let models: Model[];
-  export let configuredProviders: ProviderId[] = ['openrouter', 'openai'];
+  export let configuredProviders: ProviderId[];
   export let disabled = false;
   export let requiredInput: Pick<Attachment, 'kind' | 'originalName'>[] = [];
   export let webMode: WebMode = 'off';

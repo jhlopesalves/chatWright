@@ -239,7 +239,13 @@ test.each([null, 'existing'])(
             createdAt: '2026-09-30',
             updatedAt: '2026-09-30',
           };
-    render(AssistantEditor, { assistant, models, onSave, onClose: vi.fn() });
+    render(AssistantEditor, {
+      assistant,
+      models,
+      configuredProviders: ['openai', 'openrouter'],
+      onSave,
+      onClose: vi.fn(),
+    });
     if (mode === null) await user.type(screen.getByLabelText('Name'), 'Tutor');
     await user.click(screen.getByRole('button', { name: /Choose model: GPT-6.1 Sol/ }));
     await user.click(
@@ -266,6 +272,7 @@ test('the compact model label retains routing details and access to model settin
   const onSettings = vi.fn();
   render(ModelPicker, {
     models: [{ ...models[1], name: 'Anthropic: Claude example' }],
+    configuredProviders: ['openrouter'],
     providerId: 'openrouter',
     modelId: models[1].id,
     onSelect: vi.fn(),
@@ -281,4 +288,92 @@ test('the compact model label retains routing details and access to model settin
   expect(onSettings).toHaveBeenCalledOnce();
   expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
   expect(document.activeElement).toBe(trigger);
+});
+
+test.each(['openai', 'openrouter'] as const)(
+  'Assistant Editor blocks cached %s selections by pointer, row keyboard and search Enter',
+  async (provider) => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => {});
+    const unavailable = models.find((model) => model.providerId === provider)!;
+    const available = models.find((model) => model.providerId !== provider)!;
+    render(AssistantEditor, {
+      assistant: null,
+      models,
+      configuredProviders: [available.providerId],
+      onSave,
+      onClose: vi.fn(),
+    });
+    await user.type(screen.getByLabelText('Name'), 'Tutor');
+    const opener = screen.getByRole('button', { name: `Choose model: ${available.name}` });
+    await user.click(opener);
+    const search = screen.getByRole('textbox', { name: 'Search models' });
+    await user.type(search, unavailable.id);
+    const row = within(screen.getByRole('dialog', { name: 'Choose a model' })).getByRole('button', {
+      name: new RegExp(`${unavailable.name}.*Provider not configured`),
+    });
+    const recent = localStorage.getItem('personal-chat-recent-models');
+    await user.click(row);
+    await user.keyboard('{Enter} ');
+    await user.click(search);
+    await user.keyboard('{Enter}');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('dialog', { name: 'Choose a model' })).toBeTruthy();
+    expect(opener.getAttribute('aria-label')).toBe(`Choose model: ${available.name}`);
+    expect(localStorage.getItem('personal-chat-recent-models')).toBe(recent);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Save assistant' }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: available.providerId, modelId: available.id }),
+    );
+  },
+);
+
+test('an existing unavailable assistant remains editable and retains its route and settings', async () => {
+  const assistant: Assistant = {
+    id: 'saved',
+    name: 'Saved tutor',
+    description: '',
+    avatar: '',
+    instructions: 'Keep these instructions.',
+    providerId: 'openai',
+    modelId: models[0].id,
+    generationSettings: { reasoning: { effort: 'high' }, max_completion_tokens: 500 },
+    createdAt: '2026-09-30',
+    updatedAt: '2026-09-30',
+  };
+  const user = userEvent.setup();
+  const onSave = vi.fn(async () => {});
+  render(AssistantEditor, {
+    assistant,
+    models,
+    configuredProviders: ['openrouter'],
+    onSave,
+    onClose: vi.fn(),
+  });
+  expect(screen.getByRole('button', { name: 'Choose model: GPT-6.1 Sol' })).toBeTruthy();
+  await user.type(screen.getByLabelText('Description'), 'Edited offline');
+  await user.click(screen.getByRole('button', { name: 'Save assistant' }));
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: assistant.id,
+      description: 'Edited offline',
+      instructions: assistant.instructions,
+      providerId: assistant.providerId,
+      modelId: assistant.modelId,
+      generationSettings: assistant.generationSettings,
+    }),
+  );
+});
+
+test('a new assistant has no implicit route when every cached provider is unavailable', () => {
+  render(AssistantEditor, {
+    assistant: null,
+    models,
+    configuredProviders: [],
+    onSave: vi.fn(),
+    onClose: vi.fn(),
+  });
+  expect(screen.getByRole('button', { name: 'Choose model: Choose a model' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Save assistant' })).toHaveProperty('disabled', true);
 });

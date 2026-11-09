@@ -13,17 +13,21 @@
   import { normaliseModelChange } from '../lib/generation-settings';
   export let assistant: Assistant | null;
   export let models: Model[];
+  export let configuredProviders: ProviderId[];
+  export let onConfigureProviders: (() => void) | undefined = undefined;
   export let onSave: (input: AssistantInput) => Promise<void>;
   export let onClose: () => void;
   export let onDelete: ((assistant: Assistant) => Promise<void>) | undefined = undefined;
   export let onDeleteWithConversations: ((assistant: Assistant) => Promise<void>) | undefined =
     undefined;
+  let dialog: Dialog;
+  const initialModel = models.find((model) => configuredProviders.includes(model.providerId));
   let name = assistant?.name ?? '';
   let description = assistant?.description ?? '';
   let avatar = assistant?.avatar ?? '';
   let instructions = assistant?.instructions ?? '';
-  let providerId: ProviderId = assistant?.providerId ?? models[0]?.providerId ?? 'openrouter';
-  let modelId = assistant?.modelId ?? models[0]?.id ?? '';
+  let providerId: ProviderId = assistant?.providerId ?? initialModel?.providerId ?? 'openrouter';
+  let modelId = assistant?.modelId ?? initialModel?.id ?? '';
   let generationSettings: GenerationSettings = { ...(assistant?.generationSettings ?? {}) };
   let error = '';
   let saving = false;
@@ -82,7 +86,13 @@
   }
 </script>
 
-<Dialog title={assistant ? 'Edit assistant' : 'New assistant'} {dirty} wide {onClose}>
+<Dialog
+  bind:this={dialog}
+  title={assistant ? 'Edit assistant' : 'New assistant'}
+  {dirty}
+  wide
+  {onClose}
+>
   <div class="two-fields">
     <label>Name<input bind:value={name} maxlength="100" placeholder="SQL Tutor" required /></label
     ><label
@@ -115,8 +125,12 @@
   >
   <span class="field-title">Default model</span><ModelPicker
     {models}
+    {configuredProviders}
     {providerId}
     {modelId}
+    onConfigureProviders={onConfigureProviders
+      ? () => dialog.requestClose(onConfigureProviders)
+      : undefined}
     onSelect={(provider, id) => {
       generationSettings = normaliseModelChange(
         generationSettings,

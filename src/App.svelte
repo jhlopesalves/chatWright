@@ -468,8 +468,11 @@
     try {
       const assistant = assistants.find((item) => item.id === assistantId);
       if (assistantId && !assistant) throw new Error('Assistant no longer exists');
-      const configured = (id: ProviderId) =>
-        id === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey;
+      const configured = (id: ProviderId) => configuredProviders.includes(id);
+      if (assistant && !configured(assistant.providerId))
+        throw new Error(
+          `Configure ${providerName(assistant.providerId)} in Settings → Providers before starting a chat with “${assistant.name}”.`,
+        );
       if (
         routeOverride &&
         (!configured(routeOverride[0]) ||
@@ -1249,6 +1252,8 @@
 {#if assistantEditor}<AssistantEditor
     assistant={assistantEditor === 'new' ? null : assistantEditor}
     {models}
+    {configuredProviders}
+    onConfigureProviders={configureProviders}
     onSave={saveAssistant}
     onDelete={(assistant) => removeAssistant(assistant)}
     onDeleteWithConversations={(assistant) => removeAssistant(assistant, true)}

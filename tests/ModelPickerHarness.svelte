@@ -9,6 +9,7 @@
 
 <ModelPicker
   {models}
+  configuredProviders={['openai', 'openrouter']}
   {providerId}
   {modelId}
   onSelect={(provider, id) => {
