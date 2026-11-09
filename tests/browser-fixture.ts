@@ -1,5 +1,6 @@
 import { historyPage } from './history-fixture';
 import { explorerModel, explorerModels } from './model-explorer-fixtures';
+import { showcase } from './desktop-showcase-fixtures';
 import { markStartup } from '../src/lib/startup-performance';
 /** Offline visual fixture: a separate Vite test entry, excluded from the app build.
  * Every provider/persistence action below is synthetic and costs nothing. */
@@ -427,6 +428,15 @@ const histories = new Map<string, Message[]>([
     fixture.slice(0, 6).map((m) => ({ ...m, conversationId: 'branch', historyCopy: true })),
   ],
 ]);
+if (query.has('showcase')) {
+  conversations = showcase.conversations.map((chat) => ({ ...chat }));
+  fixtureAssistants.splice(0, fixtureAssistants.length, ...showcase.assistants);
+  for (const chat of conversations)
+    histories.set(
+      chat.id,
+      showcase.messages.filter((message) => message.conversationId === chat.id),
+    );
+}
 for (const conversation of conversations) {
   if (!histories.has(conversation.id))
     histories.set(conversation.id, [
@@ -487,6 +497,7 @@ if (query.get('catalogue') === 'full') {
   );
 }
 if (query.get('explorer') === 'full') fixtureModels.push(...explorerModels);
+if (query.has('showcase')) fixtureModels.splice(0, fixtureModels.length, ...showcase.models);
 if (query.get('explorer') === 'empty') fixtureModels.length = 0;
 if (query.get('explorer') === 'missing')
   fixtureModels.splice(0, fixtureModels.length, {
@@ -521,16 +532,20 @@ const updates = {
   }),
   assistants: async () => fixtureAssistants,
   folders: async () =>
-    emptyNavigation || personalNavigation
-      ? []
-      : populatedNavigation
-        ? Array.from({ length: 18 }, (_, i) => ({
-            id: i === 0 ? 'f' : `folder-${i}`,
-            name:
-              i === 0 ? 'Longitudinal corpus annotation and analysis' : `Research folder ${i + 1}`,
-            createdAt: '2026-10-07',
-          }))
-        : [{ id: 'f', name: 'Research', createdAt: '2026-10-07' }],
+    query.has('showcase')
+      ? showcase.folders
+      : emptyNavigation || personalNavigation
+        ? []
+        : populatedNavigation
+          ? Array.from({ length: 18 }, (_, i) => ({
+              id: i === 0 ? 'f' : `folder-${i}`,
+              name:
+                i === 0
+                  ? 'Longitudinal corpus annotation and analysis'
+                  : `Research folder ${i + 1}`,
+              createdAt: '2026-10-07',
+            }))
+          : [{ id: 'f', name: 'Research', createdAt: '2026-10-07' }],
   models: async () => fixtureModels,
   quickChatRoute: async () => ['openrouter', webModel.id] as ['openrouter', string],
   conversations: async () => [...conversations],
