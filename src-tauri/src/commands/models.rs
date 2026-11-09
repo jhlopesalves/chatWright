@@ -28,14 +28,15 @@ pub(crate) async fn refresh_models(
     if !db::valid_provider(&provider_id) {
         return Err("Unknown provider".into());
     }
-    let key = db::setting(&state.db, &format!("{provider_id}_api_key"))?
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("Add a {provider_id} API key in Settings first"))?;
+    let (key, epoch) = db::catalogue_credentials(&state.db, &provider_id)?;
+    if key.is_empty() {
+        return Err(format!("Add a {provider_id} API key in Settings first"));
+    }
     let models = match provider_id.as_str() {
         "openrouter" => openrouter::fetch_models(&state.client, &key).await?,
         "openai" => openai::fetch_models(&state.client, &key).await?,
         _ => unreachable!(),
     };
-    db::replace_models(&state.db, &provider_id, &models)?;
+    db::replace_models_for_credentials(&state.db, &provider_id, &models, &epoch)?;
     list_models(state)
 }

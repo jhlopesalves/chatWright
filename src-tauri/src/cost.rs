@@ -35,6 +35,9 @@ pub fn estimate(completion: &Completion, pricing: &Value, per_token: bool) -> Op
     let cached = completion.cached_input_tokens.filter(|n| *n >= 0)?;
     let write = completion.cache_write_input_tokens.filter(|n| *n >= 0)?;
     let ordinary = input.checked_sub(cached)?.checked_sub(write)?;
+    if ordinary < 0 {
+        return None;
+    }
     if completion
         .reasoning_tokens
         .is_some_and(|n| n < 0 || n > output)
@@ -61,36 +64,45 @@ pub fn estimate(completion: &Completion, pricing: &Value, per_token: bool) -> Op
         return None;
     }
 
-    let applied = if let Some(long) = pricing.get("longContext") {
+    // OpenRouter applies matching entries in array order, independently per
+    // price field. We have no request instant for evaluating time schedules.
+    let mut merged = pricing.clone();
+    let mut override_applied = false;
+    if per_token {
+        if let Some(overrides) = pricing.get("overrides").and_then(Value::as_array) {
+            for rule in overrides {
+                let fields = rule.as_object()?;
+                let threshold = match fields.get("min_prompt_tokens") {
+                    Some(value) => Some(value.as_i64().filter(|n| *n >= 0)?),
+                    None => None,
+                };
+                for (key, value) in fields {
+                    match key.as_str() {
+                        "min_prompt_tokens" => {}
+                        "prompt" | "completion" | "input_cache_read" | "input_cache_write" => {
+                            // A malformed published rate is not a missing rate.
+                            rate(rule, key, true)?;
+                            if threshold.is_none_or(|n| input > n) {
+                                merged[key] = value.clone();
+                                override_applied = true;
+                            }
+                        }
+                        // Includes time-dependent and future conditions, and
+                        // charges not recoverable from the available buckets.
+                        _ => return None,
+                    }
+                }
+            }
+        }
+    }
+    let applied = if per_token {
+        &merged
+    } else if let Some(long) = pricing.get("longContext") {
         if input > long["threshold"].as_i64()? {
             long
         } else {
             pricing
         }
-    } else if let Some(overrides) = pricing["overrides"].as_array() {
-        // Catalogue rules may contain time windows or future conditions. The
-        // estimator cannot reconstruct their request-time applicability.
-        if overrides.iter().any(|rule| {
-            rule.as_object().is_none_or(|fields| {
-                fields.keys().any(|key| {
-                    !matches!(
-                        key.as_str(),
-                        "min_prompt_tokens"
-                            | "prompt"
-                            | "completion"
-                            | "input_cache_read"
-                            | "input_cache_write"
-                    )
-                })
-            })
-        }) {
-            return None;
-        }
-        overrides
-            .iter()
-            .filter(|rule| input >= rule["min_prompt_tokens"].as_i64().unwrap_or(i64::MAX))
-            .max_by_key(|rule| rule["min_prompt_tokens"].as_i64().unwrap_or_default())
-            .unwrap_or(pricing)
     } else {
         pricing
     };
@@ -141,7 +153,7 @@ pub fn estimate(completion: &Completion, pricing: &Value, per_token: bool) -> Op
         amount,
         json!({"ordinaryInputTokens":ordinary,"cachedInputTokens":cached,
         "cacheWriteInputTokens":write,"outputTokens":output,"rates":applied,"unit":if per_token {"USD/token"} else {"USD/million tokens"},
-        "longContextApplied":!std::ptr::eq(applied,pricing)}),
+        "longContextApplied":if per_token {override_applied} else {!std::ptr::eq(applied,pricing)}}),
     ))
 }
 
@@ -360,6 +372,136 @@ mod tests {
             )
             .is_none());
         }
+    }
+
+    fn router_completion(input: i64) -> Completion {
+        Completion {
+            prompt_tokens: Some(input),
+            completion_tokens: Some(10),
+            cached_input_tokens: Some(0),
+            cache_write_input_tokens: Some(0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn router_threshold_is_strict_and_reprices_the_entire_prompt() {
+        let pricing = json!({"prompt":"0.01", "completion":"0.02",
+            "overrides":[{"min_prompt_tokens":100,"prompt":"0.03"}]});
+        for (input, expected, overridden) in [(100, 1.2, false), (101, 3.23, true)] {
+            let (amount, snapshot) = estimate(&router_completion(input), &pricing, true).unwrap();
+            assert!((amount - expected).abs() < 1e-10);
+            assert_eq!(snapshot["rates"]["completion"], "0.02");
+            assert_eq!(snapshot["longContextApplied"], overridden);
+        }
+    }
+
+    #[test]
+    fn router_overrides_merge_per_field_in_array_order_not_threshold_order() {
+        let pricing = json!({"prompt":"0.01", "completion":"0.02",
+        "input_cache_read":"0.001", "input_cache_write":"0.04",
+        "overrides":[
+            {"min_prompt_tokens":100,"prompt":"0.03","completion":"0.05","input_cache_read":"0.002"},
+            {"min_prompt_tokens":10,"prompt":"0.06"},
+            {"min_prompt_tokens":100,"completion":"0.07"},
+            {"min_prompt_tokens":500,"prompt":"9"}
+        ]});
+        let mut done = router_completion(101);
+        done.cached_input_tokens = Some(20);
+        done.cache_write_input_tokens = Some(10);
+        let (amount, snapshot) = estimate(&done, &pricing, true).unwrap();
+        assert!((amount - (71.0 * 0.06 + 20.0 * 0.002 + 10.0 * 0.04 + 10.0 * 0.07)).abs() < 1e-10);
+        for (field, expected) in [
+            ("prompt", "0.06"),
+            ("completion", "0.07"),
+            ("input_cache_read", "0.002"),
+            ("input_cache_write", "0.04"),
+        ] {
+            assert_eq!(snapshot["rates"][field], expected);
+        }
+        assert_eq!(pricing["prompt"], "0.01");
+    }
+
+    #[test]
+    fn malformed_or_unevaluable_router_rules_stay_unknown() {
+        for rule in [
+            json!(null),
+            json!([]),
+            json!({"min_prompt_tokens":null}),
+            json!({"min_prompt_tokens":"100"}),
+            json!({"min_prompt_tokens":-1}),
+            json!({"min_prompt_tokens":1.5}),
+            json!({"min_prompt_tokens":1e30}),
+            json!({"future_condition":true,"prompt":"0.1"}),
+            json!({"utc_start":900,"utc_end":1700,"prompt":"0.1"}),
+            json!({"utc_days":["monday"],"prompt":"0.1"}),
+            json!({"min_prompt_tokens":0,"prompt":null}),
+            json!({"min_prompt_tokens":0,"completion":"NaN"}),
+            json!({"min_prompt_tokens":0,"input_cache_read":"-1"}),
+            json!({"min_prompt_tokens":0,"request":"0.01"}),
+            json!({"min_prompt_tokens":0,"internal_reasoning":"0.01"}),
+            json!({"min_prompt_tokens":0,"input_cache_write_1h":"0.01"}),
+        ] {
+            let pricing = json!({"prompt":"0.01","completion":"0.02","overrides":[rule]});
+            assert!(
+                estimate(&router_completion(101), &pricing, true).is_none(),
+                "{pricing}"
+            );
+        }
+    }
+
+    #[test]
+    fn router_missing_rates_are_inherited_only_when_available() {
+        for pricing in [
+            json!({"prompt":"0.01","overrides":[{"min_prompt_tokens":100,"prompt":"0.02"}]}),
+            json!({"completion":"0.01","overrides":[{"min_prompt_tokens":100,"prompt":"0.02"}]}),
+        ] {
+            assert!(estimate(&router_completion(100), &pricing, true).is_none());
+        }
+        let pricing =
+            json!({"completion":"0.01","overrides":[{"min_prompt_tokens":100,"prompt":"0.02"}]});
+        assert!(estimate(&router_completion(101), &pricing, true).is_some());
+        let mut done = router_completion(101);
+        done.cached_input_tokens = Some(1);
+        assert!(estimate(&done, &pricing, true).is_none());
+        done.cached_input_tokens = Some(0);
+        done.cache_write_input_tokens = Some(1);
+        assert!(estimate(&done, &pricing, true).is_none());
+        done.cached_input_tokens = Some(101);
+        assert!(estimate(&done, &json!({"prompt":"0.01","completion":"0.02","input_cache_read":"0.001","input_cache_write":"0.01"}), true).is_none());
+    }
+
+    #[test]
+    fn router_reported_cost_has_priority_over_rules_fees_and_service_tiers() {
+        let mut done = router_completion(101);
+        for pricing in [
+            json!({"prompt":"0.01","completion":"0.02","overrides":[{"utc_start":900}]}),
+            json!({"prompt":"0.01","completion":"0.02","request":"0.01"}),
+            json!({"prompt":"0.01","completion":"0.02","internal_reasoning":"0"}),
+            json!({"prompt":"0.01","completion":"0.02","input_cache_write_1h":"0"}),
+        ] {
+            let known = model(pricing);
+            done.cost = None;
+            assert!(account("openrouter", Some(&known), &done)
+                .estimated_cost_usd
+                .is_none());
+            done.cost = Some(0.0);
+            let result = account("openrouter", Some(&known), &done);
+            assert_eq!(result.reported_cost_usd, Some(0.0));
+            assert_eq!(result.cost_source.as_deref(), Some("provider-reported"));
+            assert!(result.estimated_cost_usd.is_none() && result.pricing_snapshot.is_none());
+        }
+        let known = model(json!({"prompt":"0.01","completion":"0.02"}));
+        done.service_tier = Some("priority".into());
+        done.cost = None;
+        assert!(account("openrouter", Some(&known), &done)
+            .estimated_cost_usd
+            .is_none());
+        done.cost = Some(0.7);
+        assert_eq!(
+            account("openrouter", Some(&known), &done).reported_cost_usd,
+            Some(0.7)
+        );
     }
 
     #[test]

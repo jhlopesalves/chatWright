@@ -217,12 +217,13 @@ test('loading, refresh failure, missing providers and empty states remain operab
   await rerender({
     ...callbacks,
     refreshingProviders: [],
-    onRefresh: vi.fn(async () => {
-      throw new Error('Offline fixture');
-    }),
+    refreshErrors: { openrouter: 'Offline fixture. Check provider settings and retry.' },
   });
   await user.click(screen.getByRole('button', { name: 'Refresh OpenRouter models' }));
+  expect(callbacks.onRefresh).toHaveBeenCalledWith('openrouter');
   expect((await screen.findByRole('alert')).textContent).toContain('Offline fixture');
+  await rerender({ ...callbacks, refreshErrors: {} });
+  expect(screen.queryByRole('alert')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Inspect Example: Atlas' }));
   await rerender({ ...callbacks, configuredProviders: [] });
   expect(screen.getByRole('button', { name: 'Start new chat' })).toHaveProperty('disabled', true);
@@ -233,6 +234,33 @@ test('loading, refresh failure, missing providers and empty states remain operab
   expect(screen.getByText('No cached models yet')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Open provider settings' }));
   expect(callbacks.onSettings).toHaveBeenCalledOnce();
+});
+
+test('credential invalidation makes freshly dated catalogues stale and labels their provenance', () => {
+  const model = {
+    ...explorerModel,
+    fetchedAt: new Date().toISOString(),
+    metadata: { ...explorerModel.metadata, catalogueCredentialChanged: true },
+  };
+  expect(catalogueStale([model])).toBe(true);
+  render(ModelDetails, { model, expanded: true });
+  expect(screen.getByText(/Cached under a previous provider configuration/)).toBeTruthy();
+});
+
+test('additional rates have one currency and unit, and missing rates do not acquire a unit', () => {
+  render(ModelDetails, {
+    model: {
+      ...explorerModel,
+      metadata: {
+        ...explorerModel.metadata,
+        pricing: { ...explorerModel.metadata!.pricing, request: '0.001', image: null },
+      },
+    },
+    expanded: true,
+  });
+  expect(screen.getByText('0.001 USD per request')).toBeTruthy();
+  expect(screen.queryByText(/\$[\d.]+ USD/)).toBeNull();
+  expect(screen.queryByText(/Not reported USD per/)).toBeNull();
 });
 
 test('Explorer keyboard focus is trapped and Escape requests close', async () => {

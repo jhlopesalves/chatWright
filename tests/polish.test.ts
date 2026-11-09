@@ -618,7 +618,7 @@ test('save remains disabled during provider refresh and saving; failed saves ret
   let finishRefresh!: () => void;
   let rejectSave!: (reason: Error) => void;
   const onSave = vi.fn(() => new Promise<void>((_, reject) => (rejectSave = reject)));
-  render(SettingsEditor, {
+  const { rerender } = render(SettingsEditor, {
     settings,
     onSave,
     onClose: vi.fn(),
@@ -628,8 +628,10 @@ test('save remains disabled during provider refresh and saving; failed saves ret
   const provider = within(screen.getByRole('region', { name: 'OpenRouter settings' }));
   await user.type(provider.getByLabelText('API key'), 'new-key');
   await user.click(provider.getByRole('button', { name: 'Refresh models' }));
+  await rerender({ refreshingProviders: ['openrouter'] });
   expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', true);
   finishRefresh();
+  await rerender({ refreshingProviders: [] });
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Save changes' })).toHaveProperty('disabled', false),
   );

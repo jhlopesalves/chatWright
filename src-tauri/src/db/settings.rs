@@ -71,6 +71,27 @@ pub fn save_settings(
     ]);
     let mut connection = db.lock().map_err(|_| "Database lock failed")?;
     let tx = connection.transaction().map_err(|e| e.to_string())?;
+    for (provider, supplied) in [("openrouter", openrouter_key), ("openai", openai_key)] {
+        if let Some(supplied) = supplied {
+            let previous: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM settings WHERE key=?1",
+                    [format!("{provider}_api_key")],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if previous.as_deref().unwrap_or_default().trim() != supplied.trim() {
+                // Persist invalidation with the credential, keeping cached rows
+                // usable. A new epoch also rejects an older in-flight refresh,
+                // including a change away from and back to the same credential.
+                tx.execute(
+                    "INSERT INTO settings(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    params![format!("{provider}_catalogue_epoch"), super::new_id()],
+                ).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     for (key, value) in values {
         tx.execute("INSERT INTO settings(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key,value]).map_err(|e| e.to_string())?;
     }

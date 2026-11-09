@@ -49,7 +49,11 @@ pub use messages::{
 };
 #[cfg(test)]
 pub use messages::{insert_message, insert_user_request};
-pub use models::{list_models, replace_models, Model, CATALOGUE_REVISION};
+#[cfg(test)]
+pub use models::replace_models;
+pub use models::{
+    catalogue_credentials, list_models, replace_models_for_credentials, Model, CATALOGUE_REVISION,
+};
 pub use search::{search_conversations, SearchResult};
 #[cfg(test)]
 pub use settings::set_setting;

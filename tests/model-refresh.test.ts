@@ -159,7 +159,7 @@ test('an unconfigured provider is not upgraded until configured', async () => {
   );
 });
 
-test('Settings joins an in-flight startup upgrade without issuing a duplicate refresh', async () => {
+test('Settings reflects an in-flight startup upgrade and keeps the other provider available', async () => {
   const pending = deferred<Model[]>();
   vi.mocked(api.models).mockResolvedValue([{ ...router, metadata: {} }, direct]);
   vi.mocked(api.refreshModels).mockReturnValue(pending.promise);
@@ -169,7 +169,15 @@ test('Settings joins an in-flight startup upgrade without issuing a duplicate re
   await user.click(screen.getByRole('button', { name: 'Settings', exact: true }));
   await user.click(screen.getByRole('button', { name: 'Providers', exact: true }));
   const provider = within(screen.getByRole('region', { name: 'OpenRouter settings' }));
-  await user.click(provider.getByRole('button', { name: 'Refresh models', exact: true }));
+  expect(provider.getByRole('button', { name: 'Refreshing…', exact: true })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  const other = within(screen.getByRole('region', { name: 'OpenAI Direct settings' }));
+  expect(other.getByRole('button', { name: 'Refresh models', exact: true })).toHaveProperty(
+    'disabled',
+    false,
+  );
   expect(api.refreshModels).toHaveBeenCalledOnce();
   pending.resolve([router, direct]);
   await waitFor(() =>
@@ -179,3 +187,76 @@ test('Settings joins an in-flight startup upgrade without issuing a duplicate re
     ),
   );
 });
+
+async function openProviders() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Settings', exact: true }));
+  await userEvent.click(screen.getByRole('button', { name: 'Providers', exact: true }));
+  return within(screen.getByRole('region', { name: 'OpenRouter settings' }));
+}
+
+test('credential replacement reloads persisted invalidation, preserves cache on failure and clears errors across entry points', async () => {
+  const stale = { ...router, metadata: { ...router.metadata, catalogueCredentialChanged: true } };
+  vi.mocked(api.models).mockResolvedValueOnce([router, direct]).mockResolvedValue([stale, direct]);
+  vi.mocked(api.saveSettings).mockResolvedValue(webSettings);
+  vi.mocked(api.refreshModels).mockRejectedValueOnce(new Error('Replacement rejected'));
+  render(App);
+  const provider = await openProviders();
+  await userEvent.type(provider.getByLabelText('API key'), 'replacement-fixture');
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes', exact: true }));
+  await waitFor(() => expect(api.refreshModels).toHaveBeenCalledExactlyOnceWith('openrouter'));
+  const explorer = await openExplorer();
+  expect((await explorer.findByRole('alert')).textContent).toContain('Replacement rejected');
+  expect(explorer.getByText(/Cached under a previous OpenRouter configuration/)).toBeTruthy();
+  expect(explorer.getByRole('button', { name: 'Inspect Example: Atlas' })).toBeTruthy();
+  // Reopening keeps the authoritative failure until a successful retry.
+  await userEvent.click(explorer.getByRole('button', { name: 'Close', exact: true }));
+  const settingsProvider = await openProviders();
+  expect(settingsProvider.getByRole('alert').textContent).toContain('Replacement rejected');
+  expect(
+    settingsProvider.getByText(/provider configuration changed; refresh required/),
+  ).toBeTruthy();
+  vi.mocked(api.refreshModels).mockResolvedValueOnce([router, direct]);
+  await userEvent.click(settingsProvider.getByRole('button', { name: 'Refresh models' }));
+  await waitFor(() => expect(settingsProvider.queryByRole('alert')).toBeNull());
+  await userEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+  const reopened = await openExplorer();
+  expect(reopened.queryByRole('alert')).toBeNull();
+  expect(reopened.queryByText(/Cached under a previous OpenRouter configuration/)).toBeNull();
+  expect(api.refreshModels).toHaveBeenCalledTimes(2);
+});
+
+test('removing a credential retains invalidated models without refreshing the removed provider', async () => {
+  const stale = { ...router, metadata: { ...router.metadata, catalogueCredentialChanged: true } };
+  vi.mocked(api.models).mockResolvedValueOnce([router, direct]).mockResolvedValue([stale, direct]);
+  vi.mocked(api.saveSettings).mockResolvedValue({ ...webSettings, hasOpenrouterKey: false });
+  render(App);
+  const provider = await openProviders();
+  await userEvent.click(provider.getByLabelText('Remove saved key'));
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes', exact: true }));
+  const explorer = await openExplorer();
+  await waitFor(() => expect(api.models).toHaveBeenCalledTimes(2));
+  expect(api.refreshModels).not.toHaveBeenCalled();
+  expect(explorer.getByRole('button', { name: 'Inspect Example: Atlas' })).toBeTruthy();
+  expect(explorer.getByRole('button', { name: 'Refresh OpenRouter models' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+});
+
+test.each(['preserved', 'unchanged'] as const)(
+  'saving a %s credential does not refresh current catalogues',
+  async (kind) => {
+    vi.mocked(api.saveSettings).mockResolvedValue(webSettings);
+    render(App);
+    const provider = await openProviders();
+    if (kind === 'unchanged') {
+      await userEvent.type(provider.getByLabelText('API key'), 'same-fixture');
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: 'Instructions', exact: true }));
+      await userEvent.type(screen.getByRole('textbox'), 'Changed instructions');
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes', exact: true }));
+    await waitFor(() => expect(api.models).toHaveBeenCalledTimes(2));
+    expect(api.refreshModels).not.toHaveBeenCalled();
+  },
+);

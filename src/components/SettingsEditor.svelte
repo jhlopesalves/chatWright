@@ -14,6 +14,8 @@
   import { catalogueUpdatedLabel } from '../lib/dates';
   export let settings: Settings;
   export let models: Model[] = [];
+  export let refreshingProviders: ProviderId[] = [];
+  export let refreshErrors: Partial<Record<ProviderId, string>> = {};
   export let appearance: AppearancePreferences = { ...defaultAppearance };
   export let onAppearanceChange: (value: AppearancePreferences) => boolean = () => true;
   export let onSave: (
@@ -46,7 +48,6 @@
   let keys: Record<ProviderId, string> = { openrouter: '', openai: '' };
   let removals: Record<ProviderId, boolean> = { openrouter: false, openai: false };
   let busy = false;
-  let refreshing: ProviderId | null = null;
   let error = '';
   let appearanceSaved = true;
   let advancedWeb = false;
@@ -76,7 +77,7 @@
       .at(-1);
     return {
       summary: catalogue.length
-        ? `${catalogue.length.toLocaleString()} ${catalogue.length === 1 ? 'model' : 'models'}${fetchedAt ? ` · ${catalogueUpdatedLabel(fetchedAt)}` : ''}`
+        ? `${catalogue.length.toLocaleString()} ${catalogue.length === 1 ? 'model' : 'models'}${fetchedAt ? ` · ${catalogueUpdatedLabel(fetchedAt)}` : ''}${catalogue.some((model) => model.metadata?.catalogueCredentialChanged) ? ' · provider configuration changed; refresh required' : ''}`
         : 'No models. Refresh the catalogue after saving a key.',
       exact: fetchedAt
         ? `Fetched ${new Date(fetchedAt).toLocaleString()} (${fetchedAt})`
@@ -105,17 +106,6 @@
       error = String(e);
     } finally {
       busy = false;
-    }
-  }
-  async function refresh(providerId: ProviderId) {
-    error = '';
-    refreshing = providerId;
-    try {
-      await onRefresh(providerId);
-    } catch (e) {
-      error = String(e);
-    } finally {
-      refreshing = null;
     }
   }
 </script>
@@ -237,16 +227,22 @@
             <button
               class="secondary"
               type="button"
-              disabled={!provider.configured || refreshing !== null || busy}
-              onclick={() => refresh(provider.id)}
-              >{refreshing === provider.id ? 'Refreshing…' : 'Refresh models'}</button
+              disabled={!provider.configured || refreshingProviders.includes(provider.id) || busy}
+              onclick={() => onRefresh(provider.id)}
+              >{refreshingProviders.includes(provider.id)
+                ? 'Refreshing…'
+                : 'Refresh models'}</button
             >
+            {#if refreshErrors[provider.id]}<p class="error" role="alert">
+                {refreshErrors[provider.id]}
+              </p>{/if}
           </section>
         {/each}
         <p class="hint">
           Keys are stored in local SQLite and never displayed here. Save a replacement before
           refreshing its catalogue.
         </p>
+        <p class="hint">A catalogue refresh does not confirm access to every listed model.</p>
       {:else if section === 'web'}
         <div class="settings-intro">
           <h3>Web</h3>
@@ -377,8 +373,11 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div slot="footer" let:close>
     <button class="secondary" type="button" onclick={close}>Cancel</button>
-    <button class="primary" type="button" disabled={busy || refreshing !== null} onclick={submit}
-      >{busy ? 'Saving…' : 'Save changes'}</button
+    <button
+      class="primary"
+      type="button"
+      disabled={busy || refreshingProviders.length > 0}
+      onclick={submit}>{busy ? 'Saving…' : 'Save changes'}</button
     >
   </div>
 </Dialog>

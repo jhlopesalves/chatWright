@@ -250,6 +250,7 @@ export function exploreModels(models: Model[], filter: CatalogueFilter = {}): Mo
 export function catalogueStale(models: Model[], now = Date.now()): boolean {
   return models.some(
     (model) =>
+      model.metadata?.catalogueCredentialChanged === true ||
       !Number.isFinite(Date.parse(model.fetchedAt)) ||
       now - Date.parse(model.fetchedAt) > 86_400_000 ||
       // Mirrored by CATALOGUE_REVISION in db/models.rs. Only acquisition stamps

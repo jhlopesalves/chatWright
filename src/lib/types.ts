@@ -270,6 +270,8 @@ export interface ModelPricing {
 export interface ModelMetadata {
   /** Version of acquired catalogue metadata, independent of optional provider facts. */
   catalogueRevision?: number | null;
+  /** Cached records have not been refreshed under the saved provider configuration. */
+  catalogueCredentialChanged?: boolean;
   description?: string | null;
   created?: number | null;
   knowledgeCutoff?: string | null;

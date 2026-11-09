@@ -337,9 +337,8 @@
           ...refreshed.filter((model) => model.providerId === providerId),
         ];
       } catch (cause) {
-        const message = `${providerName(providerId)} catalogue refresh failed: ${errorText(cause)}. Cached models remain available. Retry when the provider is reachable.`;
+        const message = `${providerName(providerId)} catalogue refresh failed: ${errorText(cause)}. Cached models remain available. Check provider settings and retry when reachable.`;
         catalogueErrors = { ...catalogueErrors, [providerId]: message };
-        throw new Error(message);
       } finally {
         refreshingProviders = refreshingProviders.filter((provider) => provider !== providerId);
         catalogueRequests.delete(providerId);
@@ -365,17 +364,32 @@
       maxWebToolCalls,
     );
     settingsOpen = false;
+    // Read validity persisted with the credential save, keeping cached rows.
+    models = await api.models();
     // Refresh errors have their own provider state and must not masquerade as a
     // failed Settings save after its persistence has already succeeded.
     await Promise.allSettled(
-      (['openrouter', 'openai'] as const)
-        .filter(
-          (provider) =>
-            (provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey) &&
-            (!models.some((model) => model.providerId === provider) ||
-              catalogueStale(models.filter((model) => model.providerId === provider))),
-        )
-        .map(refreshModels),
+      (['openrouter', 'openai'] as const).map(async (provider) => {
+        const pending = catalogueRequests.get(provider);
+        if (pending) {
+          await pending;
+          // Reconcile an operation started before the save. Wait only for
+          // this provider; another provider must be able to refresh now.
+          const persisted = await api.models();
+          models = [
+            ...models.filter((model) => model.providerId !== provider),
+            ...persisted.filter((model) => model.providerId === provider),
+          ];
+        }
+        const configured =
+          provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey;
+        if (!configured) {
+          catalogueErrors = { ...catalogueErrors, [provider]: '' };
+        } else {
+          const cached = models.filter((model) => model.providerId === provider);
+          if (!cached.length || catalogueStale(cached)) await refreshModels(provider);
+        }
+      }),
     );
     await monthlyUsage.refresh();
   }
@@ -1211,6 +1225,8 @@
 {#if settingsOpen}<SettingsEditor
     {settings}
     {models}
+    {refreshingProviders}
+    refreshErrors={catalogueErrors}
     {appearance}
     onAppearanceChange={changeAppearance}
     onSave={saveSettings}

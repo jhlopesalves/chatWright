@@ -56,8 +56,6 @@
   let detailVisible = false;
   let descriptionExpanded = false;
   let limit = 60;
-  let localRefreshErrors: Partial<Record<ProviderId, string>> = {};
-  let localRefreshing: ProviderId[] = [];
   let inspectionTrigger: HTMLButtonElement | null = null;
   let detailHeading: HTMLHeadingElement;
   let resultsHeading: HTMLHeadingElement;
@@ -83,7 +81,7 @@
     : description;
   $: (inspectedKey, (descriptionExpanded = false));
   $: filteredOut = inspected && !results.some((model) => modelKey(model) === inspectedKey);
-  $: refreshing = refreshingProviders.length > 0 || localRefreshing.length > 0;
+  $: refreshing = refreshingProviders.length > 0;
   $: unavailable = inspected && !configuredProviders.includes(inspected.providerId);
   $: useError = !currentAvailable
     ? 'Open a conversation to use this model here.'
@@ -121,20 +119,6 @@
     await tick();
     if (inspectionTrigger?.isConnected) inspectionTrigger.focus();
     else resultsHeading?.focus();
-  }
-  async function refresh(provider: ProviderId) {
-    localRefreshErrors = { ...localRefreshErrors, [provider]: '' };
-    localRefreshing = [...localRefreshing, provider];
-    try {
-      await onRefresh(provider);
-    } catch (error) {
-      localRefreshErrors = {
-        ...localRefreshErrors,
-        [provider]: error instanceof Error ? error.message : String(error),
-      };
-    } finally {
-      localRefreshing = localRefreshing.filter((id) => id !== provider);
-    }
   }
 </script>
 
@@ -220,9 +204,7 @@
       </details>
       <details
         class="explorer-catalogue-panel"
-        open={!narrowFilters ||
-          Object.values(refreshErrors).some(Boolean) ||
-          Object.values(localRefreshErrors).some(Boolean)}
+        open={!narrowFilters || Object.values(refreshErrors).some(Boolean)}
       >
         <summary
           >Catalogue <span
@@ -242,12 +224,8 @@
               Cached catalogue may be out of date. Refresh for current metadata.
             </p>{/if}
           {#each ['openrouter', 'openai'] as providerId}
-            {@const pending =
-              refreshingProviders.includes(providerId as ProviderId) ||
-              localRefreshing.includes(providerId as ProviderId)}
-            {@const failure =
-              refreshErrors[providerId as ProviderId] ||
-              localRefreshErrors[providerId as ProviderId]}
+            {@const pending = refreshingProviders.includes(providerId as ProviderId)}
+            {@const failure = refreshErrors[providerId as ProviderId]}
             <div>
               <span
                 >{providerName(providerId)}{!configuredProviders.includes(providerId as ProviderId)
@@ -256,11 +234,16 @@
               ><button
                 class="ghost"
                 disabled={pending || !configuredProviders.includes(providerId as ProviderId)}
-                onclick={() => refresh(providerId as ProviderId)}
+                onclick={() => onRefresh(providerId as ProviderId)}
                 aria-label={`Refresh ${providerName(providerId)} models`}
                 >{pending ? 'Refreshing…' : failure ? 'Retry' : 'Refresh'}</button
               >
             </div>
+            {#if models.some((model) => model.providerId === providerId && model.metadata?.catalogueCredentialChanged)}<p
+                class="hint"
+              >
+                Cached under a previous {providerName(providerId)} configuration. Refresh to update.
+              </p>{/if}
             {#if failure}<p class="error" role="alert">{failure}</p>{/if}
           {/each}
         </div>
@@ -337,7 +320,7 @@
               >{:else if !models.length}<button
                 class="secondary"
                 disabled={refreshing}
-                onclick={() => Promise.allSettled(configuredProviders.map(refresh))}
+                onclick={() => Promise.allSettled(configuredProviders.map(onRefresh))}
                 >Refresh catalogue</button
               >{:else}<button class="secondary" onclick={resetFilters}>Reset filters</button>{/if}
           </div>{/each}

@@ -50,9 +50,13 @@
     reasoningCapability(model) === null && 'reasoning',
   ].filter(Boolean);
   $: longContext = pricing?.longContext;
-  const rate = (value: unknown) => {
+  const rate = (value: unknown, unit = '') => {
     const number = priceNumber(value);
-    return number === null ? 'Not reported' : `$${formatRate(number)}`;
+    return number === null
+      ? 'Not reported'
+      : unit
+        ? `${formatRate(number)} USD per ${unit}`
+        : `$${formatRate(number)}`;
   };
 </script>
 
@@ -202,15 +206,18 @@
         {#each otherRates as [key, value]}<div>
             <dt>{key}</dt>
             <dd>
-              {rate(value)} USD per {key === 'request'
-                ? 'request'
-                : key === 'image'
-                  ? 'image'
-                  : key === 'web_search'
-                    ? 'search'
-                    : ['internal_reasoning', 'input_cache_write_1h'].includes(key)
-                      ? 'token'
-                      : 'provider unit (unspecified)'}
+              {rate(
+                value,
+                key === 'request'
+                  ? 'request'
+                  : key === 'image'
+                    ? 'image'
+                    : key === 'web_search'
+                      ? 'search'
+                      : ['internal_reasoning', 'input_cache_write_1h'].includes(key)
+                        ? 'token'
+                        : 'provider unit (unspecified)',
+              )}
             </dd>
           </div>{/each}
       </dl>{/if}
@@ -235,7 +242,8 @@
         <h4>Conditional pricing</h4>
         <p class="hint">
           Provider rules use USD per token/request/unit. All conditions in a rule must match; later
-          rules override earlier values. Unknown conditions are retained for inspection.
+          rules override earlier values per price field. Unknown conditions are retained for
+          inspection.
         </p>
         {#each pricingRules as rule, index}<details>
             <summary>Rule {index + 1}</summary>
@@ -268,4 +276,8 @@
         <dd>{model.metadata.provenance.sourceUrl}</dd>
       </div>{/if}
   </dl>
+  {#if model.metadata?.catalogueCredentialChanged}<p class="hint">
+      Cached under a previous provider configuration. Refresh to update. Model access remains
+      subject to provider authorisation.
+    </p>{/if}
 </details>
