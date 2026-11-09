@@ -186,29 +186,92 @@ test('conversation route stays immutable through preflight and finalisation, the
   await waitFor(() => expect(picker()).toHaveProperty('disabled', false));
 });
 
-test.each([true, false])(
-  'Explorer closes before provider consent and preserves acceptance=%s',
-  async (accept) => {
+test.each(['accept', 'cancel', 'escape', 'close'])(
+  'Explorer preserves browsing across provider consent: %s',
+  async (action) => {
     const user = userEvent.setup();
     render(App);
     await screen.findByRole('button', { name: /^Choose model:/ });
     await user.click(screen.getByRole('button', { name: 'Explore models', exact: true }));
     await user.type(screen.getByRole('searchbox'), 'GPT-6.1');
+    await user.selectOptions(screen.getByLabelText('Provider', { exact: true }), 'openai');
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'context');
+    await user.click(screen.getByLabelText('Tool calling'));
     await user.click(screen.getByRole('button', { name: 'Inspect GPT-6.1 Sol' }));
-    await user.click(screen.getByRole('button', { name: 'Use in this conversation' }));
+    const explorer = screen.getByRole('dialog', { name: 'Model Explorer' });
+    const results = explorer.querySelector('.explorer-browse')!;
+    const details = explorer.querySelector('.explorer-detail')!;
+    results.scrollTop = 140;
+    details.scrollTop = 80;
+    const use = screen.getByRole('button', { name: 'Use in this conversation' });
+    await user.click(use);
     const confirmation = await screen.findByRole('dialog', { name: 'Change provider' });
     expect(screen.queryByRole('dialog', { name: 'Model Explorer' })).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(api.updateConversation).not.toHaveBeenCalled();
-    await user.click(
-      within(confirmation).getByRole('button', {
-        name: accept ? 'Change provider' : 'Cancel',
-        exact: true,
-      }),
-    );
-    if (accept) await waitFor(() => expect(api.updateConversation).toHaveBeenCalledOnce());
-    else expect(api.updateConversation).not.toHaveBeenCalled();
+    if (action === 'escape') await user.keyboard('{Escape}');
+    else
+      await user.click(
+        within(confirmation).getByRole('button', {
+          name: action === 'accept' ? 'Change provider' : action === 'close' ? 'Close' : 'Cancel',
+          exact: true,
+        }),
+      );
+    if (action === 'accept') {
+      await waitFor(() => expect(api.updateConversation).toHaveBeenCalledOnce());
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByRole('button', { name: /^Choose model: GPT-6.1 Sol/ })).toBeTruthy();
+    } else {
+      expect(await screen.findByRole('dialog', { name: 'Model Explorer' })).toBe(explorer);
+      expect(api.updateConversation).not.toHaveBeenCalled();
+      expect(screen.getByRole('searchbox')).toHaveProperty('value', 'GPT-6.1');
+      expect(screen.getByLabelText('Provider', { exact: true })).toHaveProperty('value', 'openai');
+      expect(screen.getByLabelText('Sort by')).toHaveProperty('value', 'context');
+      expect(screen.getByLabelText('Tool calling')).toHaveProperty('checked', true);
+      expect(
+        screen.getByRole('button', { name: 'Inspect GPT-6.1 Sol' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+      expect(results.scrollTop).toBe(140);
+      expect(details.scrollTop).toBe(80);
+      await waitFor(() => expect(document.activeElement).toBe(use));
+      expect(explorer.closest('[inert]')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
   },
 );
+
+test('App passes cached provider availability to both pickers and offers provider settings', async () => {
+  vi.mocked(api.settings).mockResolvedValue({ ...webSettings, hasOpenaiKey: false });
+  const user = userEvent.setup();
+  render(App);
+  await user.click(await screen.findByRole('button', { name: /^Choose model:/ }));
+  const picker = within(screen.getByRole('dialog', { name: 'Choose a model' }));
+  await user.click(picker.getByRole('button', { name: /GPT-6.1 Sol.*Provider not configured/ }));
+  expect(api.updateConversation).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: 'Change provider' })).toBeNull();
+  await user.click(picker.getByRole('button', { name: 'Explore models' }));
+  await user.click(screen.getByRole('button', { name: 'Inspect GPT-6.1 Sol' }));
+  expect(screen.getByRole('button', { name: 'Use in this conversation' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(screen.getByRole('button', { name: 'Start new chat' })).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('button', { name: 'Configure providers' }));
+  expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'OpenAI Direct settings' })).toBeTruthy();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+  await user.click(screen.getByRole('button', { name: /^Choose model:/ }));
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'Choose a model' })).getByRole('button', {
+      name: 'Configure providers',
+    }),
+  );
+  expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'OpenAI Direct settings' })).toBeTruthy();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
 
 test('Explorer browsing leaves conversation untouched; new chat uses explicit route without changing remembered preference', async () => {
   const user = userEvent.setup();

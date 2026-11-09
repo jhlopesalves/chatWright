@@ -177,16 +177,22 @@ try {
       assert.equal(await page.getByRole('dialog').count(), 1);
       assert.equal(await explorer.count(), 0);
       await consent.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await explorer.waitFor();
+      assert.equal(await explorer.locator('input[type=search]').inputValue(), 'GPT-6.1');
+      assert.equal(
+        await explorer
+          .getByRole('button', { name: 'Inspect GPT-6.1 Sol', exact: true, includeHidden: true })
+          .getAttribute('aria-pressed'),
+        'true',
+      );
+      await page.waitForFunction(
+        () => document.activeElement?.textContent?.trim() === 'Use in this conversation',
+      );
       assert(
         (await page.getByRole('button', { name: /^Choose model:/ }).textContent()).includes(
           'Web model',
         ),
       );
-      if (width <= 700)
-        await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
-      await page.getByRole('button', { name: 'Explore models', exact: true }).click();
-      await explorer.waitFor();
-      await page.waitForFunction(() => document.activeElement?.getAttribute('type') === 'search');
       await page.keyboard.press('Escape');
       assert.equal(await explorer.count(), 0);
       assert(await page.evaluate(() => !!document.activeElement?.getClientRects().length));

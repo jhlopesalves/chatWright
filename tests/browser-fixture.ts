@@ -515,6 +515,8 @@ const catalogueAttempts = new Map<string, number>();
 const updates = {
   settings: async () => ({
     ...webSettings,
+    hasOpenaiKey: !['openai', 'all'].includes(query.get('unconfigured') ?? ''),
+    hasOpenrouterKey: !['openrouter', 'all'].includes(query.get('unconfigured') ?? ''),
     ...(query.get('budget') === 'zero' ? { monthlyBudget: 0 } : {}),
   }),
   assistants: async () => fixtureAssistants,

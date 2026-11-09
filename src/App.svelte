@@ -92,6 +92,11 @@
   let settingsOpen = false;
   let usageOpen = false;
   let explorerOpen = false;
+  let explorerSuspended = false;
+  let settingsInitialSection: 'providers' | undefined;
+  $: configuredProviders = (['openrouter', 'openai'] as ProviderId[]).filter((provider) =>
+    provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey,
+  );
   let refreshingProviders: ProviderId[] = [];
   let catalogueErrors: Partial<Record<ProviderId, string>> = {};
   let conversationSettingsOpen = false;
@@ -364,6 +369,7 @@
       maxWebToolCalls,
     );
     settingsOpen = false;
+    settingsInitialSection = undefined;
     // Read validity persisted with the credential save, keeping cached rows.
     models = await api.models();
     // Refresh errors have their own provider state and must not masquerade as a
@@ -515,6 +521,13 @@
       const changesRoute = patch.providerId !== undefined || patch.modelId !== undefined;
       if (changesRoute && isSending(id)) return false;
       const previous = allConversations.find((chat) => chat.id === id);
+      if (changesRoute && previous) {
+        const provider = patch.providerId ?? previous.providerId;
+        if (!configuredProviders.includes(provider)) {
+          error = `Configure ${providerName(provider)} in Settings before selecting this route.`;
+          return false;
+        }
+      }
       if (
         previous &&
         patch.providerId &&
@@ -570,13 +583,35 @@
     await tick();
     explorerOpen = true;
   }
-  async function useExplorerModel(model: Model, newChat = false) {
-    const conversationId = currentConversation?.id;
+  async function configureProviders() {
     explorerOpen = false;
     await tick();
-    if (newChat) await newConversation(null, [model.providerId, model.id]);
-    else if (conversationId)
-      await patchConversation(conversationId, { providerId: model.providerId, modelId: model.id });
+    settingsInitialSection = 'providers';
+    settingsOpen = true;
+  }
+  async function useExplorerModel(model: Model, newChat = false) {
+    if (explorerSuspended || !configuredProviders.includes(model.providerId)) return;
+    const conversationId = currentConversation?.id;
+    if (newChat) {
+      explorerOpen = false;
+      await tick();
+      await newConversation(null, [model.providerId, model.id]);
+      return;
+    }
+    if (!conversationId) return;
+    // Keep the browsing DOM and scroll offsets while consent owns the sole modal.
+    explorerSuspended = true;
+    await tick();
+    try {
+      if (
+        await patchConversation(conversationId, { providerId: model.providerId, modelId: model.id })
+      )
+        explorerOpen = false;
+    } finally {
+      // Confirmation teardown must restore inert siblings before Explorer resumes.
+      await tick();
+      explorerSuspended = false;
+    }
   }
   async function moveConversation(id: string, folderId: string | null) {
     await session.patch(id, { folderId });
@@ -1037,6 +1072,7 @@
               <ModelPicker
                 bind:this={picker}
                 {models}
+                {configuredProviders}
                 disabled={currentSending}
                 {requiredInput}
                 webMode={currentConversation.webMode ?? 'off'}
@@ -1045,6 +1081,7 @@
                 onSelect={(providerId, modelId) =>
                   patchConversation(currentConversation!.id, { providerId, modelId })}
                 onExplore={exploreModels}
+                onConfigureProviders={configureProviders}
                 onSettings={() => editConversationSettings(currentConversation!)}
               />
             </div>
@@ -1190,11 +1227,10 @@
   </div>{/if}
 {#if explorerOpen}<ModelExplorer
     {models}
+    suspended={explorerSuspended}
     {refreshingProviders}
     refreshErrors={catalogueErrors}
-    configuredProviders={(['openrouter', 'openai'] as ProviderId[]).filter((provider) =>
-      provider === 'openrouter' ? settings.hasOpenrouterKey : settings.hasOpenaiKey,
-    )}
+    {configuredProviders}
     currentAvailable={!!currentConversation}
     currentBusy={currentSending}
     currentLoading={messagesLoading}
@@ -1207,11 +1243,7 @@
     onClose={() => (explorerOpen = false)}
     onUse={(model) => useExplorerModel(model)}
     onNewChat={(model) => useExplorerModel(model, true)}
-    onSettings={async () => {
-      explorerOpen = false;
-      await tick();
-      settingsOpen = true;
-    }}
+    onSettings={configureProviders}
     onRefresh={refreshModels}
   />{/if}
 {#if assistantEditor}<AssistantEditor
@@ -1224,6 +1256,7 @@
   />{/if}
 {#if settingsOpen}<SettingsEditor
     {settings}
+    initialSection={settingsInitialSection}
     {models}
     {refreshingProviders}
     refreshErrors={catalogueErrors}
@@ -1232,7 +1265,10 @@
     onSave={saveSettings}
     onRefresh={refreshModels}
     onHistory={showHistory}
-    onClose={() => (settingsOpen = false)}
+    onClose={() => {
+      settingsOpen = false;
+      settingsInitialSection = undefined;
+    }}
   />{/if}
 {#if usageOpen}<UsagePanel
     conversation={usageConversation}

@@ -25,6 +25,7 @@
   import { modeCompatibilityError } from '../lib/request-modes';
 
   export let models: Model[];
+  export let suspended = false;
   export let configuredProviders: ProviderId[] = ['openrouter', 'openai'];
   export let refreshingProviders: ProviderId[] = [];
   export let refreshErrors: Partial<Record<ProviderId, string>> = {};
@@ -131,7 +132,7 @@
     }
   }}
 />
-<Dialog title="Model Explorer" explorerLayout {onClose} showFooter={false}>
+<Dialog title="Model Explorer" explorerLayout {suspended} {onClose} showFooter={false}>
   <div class="model-explorer" class:show-detail={detailVisible}>
     <div class="explorer-browse">
       <div class="explorer-intro">
@@ -283,6 +284,9 @@
                 onclick={() => modelPreferences.toggleFavourite(model)}><Icon name="star" /></button
               >
             </div>
+            {#if !configuredProviders.includes(model.providerId)}<p class="hint">
+                Provider not configured · configure {providerName(model.providerId)} in Settings
+              </p>{/if}
             {#if model.metadata?.description}<p class="explorer-card-description">
                 {model.metadata.description}
               </p>{/if}

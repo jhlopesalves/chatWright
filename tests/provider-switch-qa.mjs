@@ -59,6 +59,105 @@ try {
       );
       await select('Second router model');
       assert.equal(await dialog.count(), 0);
+      // Preserve real scroll containers, responsive panes, filters and focus
+      // through a temporary replacement by the sole consent dialog.
+      await page.goto(`${base}/tests/qa.html?count=2&privacy=true&catalogue=full&theme=${theme}`);
+      await page.getByRole('button', { name: /^Choose model:/ }).waitFor();
+      if (width <= 700)
+        await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
+      await page.getByRole('button', { name: 'Explore models', exact: true }).click();
+      const explorer = page.getByRole('dialog', { name: 'Model Explorer', exact: true });
+      await explorer.getByRole('searchbox').waitFor();
+      if (!(await explorer.locator('.explorer-filters select').nth(0).isVisible()))
+        await explorer.locator('.explorer-filter-panel > summary').click();
+      await explorer.locator('.explorer-filters select').nth(0).waitFor();
+      // Native details dispatches toggle asynchronously; let its Svelte state
+      // settle before changing another control in the same responsive pane.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      await explorer.getByRole('searchbox').fill('Research model');
+      await explorer.locator('.explorer-filters select').nth(0).selectOption('openai');
+      await explorer.locator('.explorer-filters select').nth(2).selectOption('context');
+      await explorer.getByLabel('Tool calling').check();
+      await explorer
+        .getByRole('button', { name: /^Inspect Research model/ })
+        .first()
+        .click();
+      const use = explorer.getByRole('button', { name: 'Use in this conversation', exact: true });
+      for (const cancel of ['Cancel', 'Escape', 'Close']) {
+        await use.focus();
+        await explorer.locator('.explorer-browse').evaluate((element) => {
+          element.scrollTop = 180;
+        });
+        const before = await explorer.evaluate((element) => ({
+          results: element.querySelector('.explorer-browse').scrollTop,
+          detail: element.querySelector('.explorer-detail').scrollTop,
+          inspected: element
+            .querySelector('.explorer-model-name[aria-pressed=true]')
+            .getAttribute('aria-label'),
+        }));
+        await use.click();
+        await dialog.waitFor();
+        assert.equal(await page.getByRole('dialog').count(), 1);
+        await page.keyboard.press('Tab');
+        assert(await dialog.evaluate((element) => element.contains(document.activeElement)));
+        if (cancel === 'Escape') await page.keyboard.press('Escape');
+        else await dialog.getByRole('button', { name: cancel, exact: true }).click();
+        await explorer.waitFor();
+        await page.waitForFunction(
+          () => document.activeElement?.textContent?.trim() === 'Use in this conversation',
+        );
+        assert.equal(await explorer.locator('input[type=search]').inputValue(), 'Research model');
+        assert.equal(await explorer.locator('select').first().inputValue(), 'openai');
+        assert.equal(
+          await explorer.locator('.explorer-filters select').nth(2).inputValue(),
+          'context',
+        );
+        assert(await explorer.getByLabel('Tool calling').isChecked());
+        const after = await explorer.evaluate((element) => ({
+          results: element.querySelector('.explorer-browse').scrollTop,
+          detail: element.querySelector('.explorer-detail').scrollTop,
+          inspected: element
+            .querySelector('.explorer-model-name[aria-pressed=true]')
+            .getAttribute('aria-label'),
+        }));
+        assert.deepEqual(after, before);
+        if (width > 700) assert(before.results > 0, 'desktop result scroll was exercised');
+      }
+      await use.click();
+      await dialog.getByRole('button', { name: 'Change provider', exact: true }).click();
+      await page.getByRole('button', { name: /^Choose model: Research model/ }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      assert(
+        await page.evaluate(
+          () =>
+            !!document.activeElement?.getClientRects().length &&
+            !document.activeElement.closest('[inert]'),
+        ),
+      );
+
+      // A cached model with no credentials remains inspectable, without a route write.
+      await page.goto(
+        `${base}/tests/qa.html?count=2&privacy=true&unconfigured=openai&theme=${theme}`,
+      );
+      await page.getByRole('button', { name: /^Choose model:/ }).click();
+      const picker = page.getByRole('dialog', { name: 'Choose a model', exact: true });
+      await picker.getByRole('textbox', { name: 'Search models' }).fill('GPT-6.1');
+      const unavailable = picker.getByRole('button', {
+        name: /GPT-6.1 Sol.*Provider not configured/,
+      });
+      assert.equal(await unavailable.getAttribute('aria-disabled'), 'true');
+      await unavailable.click({ force: true });
+      await picker.getByRole('textbox', { name: 'Search models' }).press('Enter');
+      assert(await picker.isVisible());
+      assert.equal(await dialog.count(), 0);
+      await picker.getByRole('button', { name: 'Configure providers', exact: true }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+      await settings.getByRole('region', { name: 'OpenAI Direct settings' }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 1);
+      await page.keyboard.press('Escape');
+      await open(2);
       await select('GPT-6.1 Sol');
       await dialog.getByRole('button', { name: 'Change provider', exact: true }).click();
       await page.getByRole('button', { name: /^Choose model: GPT-6.1 Sol/ }).waitFor();

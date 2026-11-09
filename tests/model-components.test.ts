@@ -10,6 +10,44 @@ import type { Assistant, Model } from '../src/lib/types';
 
 afterEach(cleanup);
 
+test.each(['openai', 'openrouter'] as const)(
+  'cached %s models stay inspectable but pointer and Enter cannot select an unconfigured route',
+  async (provider) => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onConfigureProviders = vi.fn();
+    const model = models.find((entry) => entry.providerId === provider)!;
+    const { rerender } = render(ModelPicker, {
+      models,
+      providerId: 'openai',
+      modelId: models[0].id,
+      configuredProviders: provider === 'openai' ? ['openrouter'] : ['openai'],
+      onSelect,
+      onConfigureProviders,
+    });
+    await user.click(screen.getByRole('button', { name: /^Choose model:/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Choose a model' }));
+    const search = dialog.getByRole('textbox', { name: 'Search models' });
+    await user.type(search, model.name);
+    const row = dialog.getByRole('button', {
+      name: new RegExp(`${model.name}.*Provider not configured`),
+    });
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    await user.click(row);
+    expect(dialog.getByRole('textbox', { name: 'Search models' })).toBeTruthy();
+    await user.click(search);
+    await user.keyboard('{Enter}');
+    expect(onSelect).not.toHaveBeenCalled();
+    // Credentials can change while a cached catalogue remains mounted.
+    await rerender({ configuredProviders: ['openai', 'openrouter'] });
+    expect(row.getAttribute('aria-disabled')).toBe('false');
+    await rerender({ configuredProviders: [] });
+    await user.click(dialog.getByRole('button', { name: 'Configure providers' }));
+    expect(onConfigureProviders).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog', { name: 'Choose a model' })).toBeNull();
+  },
+);
+
 const models: Model[] = [
   {
     providerId: 'openai',

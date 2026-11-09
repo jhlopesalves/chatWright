@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   export let title: string;
   export let onClose: () => void;
   export let dirty = false;
@@ -10,35 +10,58 @@
   export let settingsLayout = false;
   export let usageLayout = false;
   export let explorerLayout = false;
+  export let suspended = false;
   let dialog: HTMLDivElement;
   let previousFocus: HTMLElement | null = null;
   let confirmDiscard = false;
   let afterClose: (() => void) | undefined;
-  onMount(() => {
-    previousFocus = document.activeElement as HTMLElement | null;
-    const disabled: { element: HTMLElement; inert: boolean }[] = [];
-    let ancestor: HTMLElement | null = dialog.parentElement;
-    // Inert siblings at each level work for root dialogs and previews nested in messages.
-    while (ancestor?.parentElement && ancestor !== document.body) {
-      for (const sibling of Array.from(ancestor.parentElement.children)) {
-        if (
-          sibling !== ancestor &&
-          sibling instanceof HTMLElement &&
-          !['SCRIPT', 'STYLE'].includes(sibling.tagName)
-        ) {
-          disabled.push({ element: sibling, inert: sibling.inert });
-          sibling.inert = true;
-        }
-      }
-      ancestor = ancestor.parentElement;
-    }
-    tick().then(focusFirst);
-    return () => {
+  /** Temporarily release modality without destroying the caller's browsing DOM. */
+  function manageModal(_node: HTMLDivElement, paused: boolean) {
+    let disabled: { element: HTMLElement; inert: boolean }[] = [];
+    let resumeFocus: HTMLElement | null = null;
+    let active = false;
+    function release() {
+      if (!active) return;
+      active = false;
       for (const { element, inert } of disabled) element.inert = inert;
+      disabled = [];
       if (previousFocus?.isConnected) previousFocus.focus();
       else document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus();
-    };
-  });
+    }
+    function update(paused: boolean) {
+      if (paused) {
+        if (dialog.contains(document.activeElement))
+          resumeFocus = document.activeElement as HTMLElement;
+        release();
+        return;
+      }
+      if (active) return;
+      active = true;
+      previousFocus = document.activeElement as HTMLElement | null;
+      let ancestor: HTMLElement | null = dialog.parentElement;
+      // Inert siblings at each level work for root dialogs and previews nested in messages.
+      while (ancestor?.parentElement && ancestor !== document.body) {
+        for (const sibling of Array.from(ancestor.parentElement.children)) {
+          if (
+            sibling !== ancestor &&
+            sibling instanceof HTMLElement &&
+            !['SCRIPT', 'STYLE'].includes(sibling.tagName)
+          ) {
+            disabled.push({ element: sibling, inert: sibling.inert });
+            sibling.inert = true;
+          }
+        }
+        ancestor = ancestor.parentElement;
+      }
+      tick().then(() => {
+        if (!active) return;
+        if (resumeFocus?.isConnected && visibleInDialog(resumeFocus)) resumeFocus.focus();
+        else focusFirst();
+      });
+    }
+    update(paused);
+    return { update, destroy: release };
+  }
   function close() {
     if (confirmDiscard) {
       keepEditing();
@@ -90,6 +113,7 @@
     return true;
   }
   function keydown(event: KeyboardEvent) {
+    if (suspended) return;
     if (
       document.querySelectorAll('.dialog').item(document.querySelectorAll('.dialog').length - 1) !==
       dialog
@@ -138,17 +162,24 @@
 </script>
 
 <svelte:window onkeydown={keydown} />
-<div class="modal-backdrop" class:settings-backdrop={settingsLayout} role="presentation">
+<div
+  class="modal-backdrop"
+  class:settings-backdrop={settingsLayout}
+  style:display={suspended ? 'none' : undefined}
+  inert={suspended}
+  role="presentation"
+>
   <div
     bind:this={dialog}
+    use:manageModal={suspended}
     class:wide
     class:settings-dialog={settingsLayout}
     class:usage-dialog={usageLayout}
     class:explorer-dialog={explorerLayout}
     class="dialog"
-    role="dialog"
+    role={suspended ? undefined : 'dialog'}
     tabindex="-1"
-    aria-modal="true"
+    aria-modal={suspended ? undefined : true}
     aria-label={title}
   >
     <header>

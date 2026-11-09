@@ -11,6 +11,7 @@
   import { supportsWeb } from '../lib/web';
   import type { WebMode } from '../lib/types';
   export let models: Model[];
+  export let configuredProviders: ProviderId[] = ['openrouter', 'openai'];
   export let disabled = false;
   export let requiredInput: Pick<Attachment, 'kind' | 'originalName'>[] = [];
   export let webMode: WebMode = 'off';
@@ -22,6 +23,7 @@
   ) => void | boolean | Promise<void | boolean>;
   export let onSettings: (() => void) | undefined = undefined;
   export let onExplore: (() => void) | undefined = undefined;
+  export let onConfigureProviders: (() => void) | undefined = undefined;
   const pickerId = `model-picker-${crypto.randomUUID()}`;
   let query = '';
   let detail: Model | undefined;
@@ -90,7 +92,7 @@
     if (restoreFocus) trigger?.focus();
   }
   async function select(model: Model) {
-    if (disabled) return;
+    if (disabled || !configuredProviders.includes(model.providerId)) return;
     const result = onSelect(model.providerId, model.id);
     close(true);
     if ((await result) !== false) modelPreferences.remember(model);
@@ -219,6 +221,7 @@
             <button
               type="button"
               class="model-choice"
+              aria-disabled={!configuredProviders.includes(model.providerId)}
               class:chosen={model.providerId === providerId && model.id === modelId}
               aria-pressed={model.providerId === providerId && model.id === modelId}
               onclick={() => select(model)}
@@ -250,6 +253,9 @@
               {#if model.providerId === 'openai' && model.responsesCompatible !== true}<small
                   class="unknown">Compatibility/pricing unverified</small
                 >{/if}
+              {#if !configuredProviders.includes(model.providerId)}<small class="unknown"
+                  >Provider not configured · configure {providerName(model.providerId)} in Settings</small
+                >{/if}
               {#if compatibilityError(model, requiredInput)}<small class="unknown"
                   >Incompatible with this conversation’s attachments</small
                 >{/if}
@@ -274,8 +280,16 @@
         {/each}
       </div>
       {#if detail}<ModelDetails model={detail} />{/if}
-      {#if onSettings || onExplore}
+      {#if onSettings || onExplore || onConfigureProviders}
         <div class="model-picker-footer">
+          {#if onConfigureProviders && configuredProviders.length < 2}<button
+              class="ghost model-settings-action"
+              type="button"
+              onclick={() => {
+                close(true);
+                onConfigureProviders?.();
+              }}><Icon name="settings" />Configure providers</button
+            >{/if}
           {#if onExplore}<button
               class="ghost model-settings-action explore-action"
               type="button"

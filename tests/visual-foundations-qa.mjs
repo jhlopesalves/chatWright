@@ -116,9 +116,9 @@ async function menus(page) {
     assert.ok(menu.x >= pane.x && menu.x + menu.width <= pane.x + pane.width + 1);
   }
   await search.fill('fixture-model-0');
-  assert.equal(await page.locator('.model-results button').count(), 1);
+  assert.equal(await page.locator('.model-results .model-choice').count(), 1);
   await page.keyboard.press('ArrowDown');
-  await visibleFocus(page.locator('.model-results button').first());
+  await visibleFocus(page.locator('.model-results .model-choice').first());
   await page.keyboard.press('Escape');
   await focused(picker);
   const add = page.getByRole('button', { name: 'Add files or choose a mode' });

@@ -13,6 +13,7 @@
   import Icon from './Icon.svelte';
   import { catalogueUpdatedLabel } from '../lib/dates';
   export let settings: Settings;
+  export let initialSection: 'providers' | undefined = undefined;
   export let models: Model[] = [];
   export let refreshingProviders: ProviderId[] = [];
   export let refreshErrors: Partial<Record<ProviderId, string>> = {};
@@ -32,7 +33,8 @@
   let dialog: Dialog;
   type Section = 'appearance' | 'providers' | 'web' | 'instructions' | 'history' | 'budget';
   let section: Section =
-    settings.hasOpenrouterKey || settings.hasOpenaiKey ? 'appearance' : 'providers';
+    initialSection ??
+    (settings.hasOpenrouterKey || settings.hasOpenaiKey ? 'appearance' : 'providers');
   const sections: { id: Section; label: string }[] = [
     { id: 'appearance', label: 'Appearance' },
     { id: 'providers', label: 'Providers' },
