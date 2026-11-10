@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import { api } from '../lib/api';
   import {
     artifactConsoleEntry,
     buildArtifactDocument,
@@ -25,6 +26,9 @@
   let panel: HTMLElement;
   let previousFocus: HTMLElement | null = null;
   let loadedArtifact = artifact;
+  let executionAvailable = false;
+  let checkingExecution = true;
+  let alive = true;
   $: if (artifact !== loadedArtifact) {
     release();
     source = { ...artifact.source };
@@ -39,6 +43,7 @@
     error = '';
   }
   function run() {
+    if (!executionAvailable) return;
     release();
     entries = [];
     error = '';
@@ -102,10 +107,23 @@
     }
   }
   onMount(() => {
+    void api
+      .artifactExecutionAvailable()
+      .then((available) => {
+        if (alive) executionAvailable = available;
+      })
+      .catch(() => {
+        // An unavailable native policy check must never enable generated code.
+        if (alive) error = 'Could not verify Artifact isolation on this device.';
+      })
+      .finally(() => {
+        if (alive) checkingExecution = false;
+      });
     previousFocus = returnFocus ?? (document.activeElement as HTMLElement | null);
     panel.querySelector<HTMLButtonElement>('[aria-label="Close Artifact"]')?.focus();
   });
   onDestroy(() => {
+    alive = false;
     release();
     // Switching Artifacts or conversations may already have moved focus to
     // another message/navigation control. Do not steal that new focus.
@@ -164,10 +182,17 @@
           source = { ...artifact.source };
         }}>Reset</button
       >
-      <button class="primary" type="button" onclick={run}>Run</button>
+      <button class="primary" type="button" disabled={!executionAvailable} onclick={run}>Run</button
+      >
     </div>
   </div>
-  <p class="hint artifact-sandbox-note">Sandboxed preview · external network access is disabled.</p>
+  <p class="hint artifact-sandbox-note">
+    {#if checkingExecution}Checking preview availability…
+    {:else if !executionAvailable}Artifact execution is unavailable on this device because its
+      native bridge cannot be isolated from generated code. You can review and edit the source in
+      Code.
+    {:else}Sandboxed preview · external network access is disabled.{/if}
+  </p>
   {#if error}<p class="error small artifact-error" role="alert">{error}</p>{/if}
   <div
     class="artifact-view artifact-preview"
@@ -187,8 +212,16 @@
         ></iframe>
       {/key}{:else}
       <div class="artifact-empty">
-        <h3>Preview has not been run</h3>
-        <p class="hint">Review the source in Code, then choose Run to preview it.</p>
+        <h3>
+          {!checkingExecution && !executionAvailable
+            ? 'Preview unavailable'
+            : 'Preview has not been run'}
+        </h3>
+        <p class="hint">
+          {executionAvailable
+            ? 'Review the source in Code, then choose Run to preview it.'
+            : 'The source remains available in Code.'}
+        </p>
       </div>
     {/if}
   </div>

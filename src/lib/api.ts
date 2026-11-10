@@ -25,6 +25,7 @@ import type {
 } from './types';
 
 export const api = {
+  artifactExecutionAvailable: () => invoke<boolean>('artifact_execution_available'),
   settings: () => invoke<Settings>('get_settings'),
   saveSettings: (
     personalInstructions: string,

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import ArtifactPanel from '../src/components/ArtifactPanel.svelte';
+import { api } from '../src/lib/api';
 import ChatMessage from '../src/components/ChatMessage.svelte';
 import {
   ARTIFACT_CHANNEL,
@@ -22,11 +23,50 @@ const source = {
 };
 const candidate = { id: 'message:0', source };
 beforeEach(() => {
+  vi.spyOn(api, 'artifactExecutionAvailable').mockResolvedValue(true);
   let sequence = 0;
   URL.createObjectURL = vi.fn(() => `blob:artifact-${++sequence}`);
   URL.revokeObjectURL = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+test('native Android policy fails closed before and after its asynchronous check', async () => {
+  let resolve!: (available: boolean) => void;
+  vi.mocked(api.artifactExecutionAvailable).mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  render(ArtifactPanel, { artifact: candidate, onClose: vi.fn() });
+  const run = screen.getByRole('button', { name: 'Run', exact: true });
+  expect(run).toHaveProperty('disabled', true);
+  await fireEvent.click(run);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  resolve(false);
+  expect(await screen.findByText(/native bridge cannot be isolated/)).toBeTruthy();
+  await fireEvent.click(run);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect(screen.queryByTitle('Artifact preview')).toBeNull();
+  await userEvent.click(screen.getByRole('tab', { name: 'Code', exact: true }));
+  const editor = screen.getByRole('textbox', { name: 'Artifact HTML source' });
+  await fireEvent.input(editor, { target: { value: '<h1>Edited source only</h1>' } });
+  expect(editor).toHaveProperty('value', '<h1>Edited source only</h1>');
+  expect(run).toHaveProperty('disabled', true);
+});
+
+test('a failed native policy check never enables Artifact execution', async () => {
+  vi.mocked(api.artifactExecutionAvailable).mockRejectedValueOnce(new Error('IPC failed'));
+  render(ArtifactPanel, { artifact: candidate, onClose: vi.fn() });
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    expect.stringContaining('Could not verify Artifact isolation'),
+  );
+  expect(screen.getByRole('button', { name: 'Run', exact: true })).toHaveProperty('disabled', true);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
 
 test('lexer combines exactly one HTML block and preserves CSS/JS order and language aliases', () => {
   const markdown = [

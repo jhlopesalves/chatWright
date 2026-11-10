@@ -531,6 +531,7 @@ let fixtureSettings: Settings = {
   ...(query.get('budget') === 'zero' ? { monthlyBudget: 0 } : {}),
 };
 const updates = {
+  artifactExecutionAvailable: async () => true,
   settings: async () => ({ ...fixtureSettings }),
   saveSettings: async (
     personalInstructions,

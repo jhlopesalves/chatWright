@@ -47,6 +47,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::platform::artifact_execution_available,
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::library::list_assistants,
