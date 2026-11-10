@@ -6,75 +6,88 @@ Tauri's release build, production frontend and Android CSP, including
 
 ## Local signing identity
 
-Reuse the established release key. Do not replace it, use the default Android
-debug key, or generate a permanent identity without the owner's approval.
-For direct APK distribution, future updates need the same signing identity.
-Losing the key or its password prevents ordinary updates to existing installations.
+The approved identity is PKCS12, alias `chatwright-release`, with certificate
+SHA-256:
 
-After explicit approval, use the JDK's interactive `keytool` workflow. Choose
-an unused path outside this repository and never overwrite an existing key:
-
-```bash
-umask 077
-mkdir -p "$HOME/.local/share/chatwright-signing"
-chmod 700 "$HOME/.local/share/chatwright-signing"
-test ! -e "$HOME/.local/share/chatwright-signing/release.jks" &&
-  keytool -genkeypair -v \
-    -keystore "$HOME/.local/share/chatwright-signing/release.jks" \
-    -storetype PKCS12 -keyalg RSA -keysize 3072 -validity 10000 \
-    -alias chatwright-release
+```text
+620039eb4eb68ff37d90a17e3526fcd117988b80c613d0d1b1b966d2a4a595f3
 ```
 
-Enter passwords and certificate details interactively; do not put passwords in
-shell arguments, history, logs or chat. The certificate subject is public in
-the APK. With PKCS12, use the same store and key password.
+Reuse this identity for updates. Do not regenerate, replace or rotate it during
+routine builds. The certificate is valid from 10 November 2026 to 28 March 2054.
 
-Create `src-tauri/gen/android/keystore.properties` locally with an editor:
+This machine's canonical private directory is
+`~/Documents/ChatWright/Private/AndroidSigning/` (directory mode `700`, credential
+files mode `600`). It contains the existing `release.jks`, `signing.properties`,
+an exported public certificate and a private `README.md` with the identity
+inventory, backup procedure, recovery checks and current verification status.
+The directory was checked as a local, non-symlinked path outside the repository
+and the separate Google Drive mount. Reassess permissions and backup/sharing
+settings before moving it or adding synchronisation. POSIX permissions restrict
+other users; they do not isolate processes running under the owner's account.
+
+Gradle reads exactly one credentials file, selected by a path-only variable:
+
+```bash
+export CHATWRIGHT_ANDROID_SIGNING_PROPERTIES="$HOME/Documents/ChatWright/Private/AndroidSigning/signing.properties"
+```
+
+There is **no fallback** to `src-tauri/gen/android/keystore.properties`, Gradle
+user properties or a default keystore. The former local credentials and original
+keystore remain unchanged as migration safety copies, with no build lookup.
+Retire them only after verified independent recovery and explicit owner approval.
+
+For another machine, restore the approved keystore outside the repository and
+create an owner-only Java Properties file using a local editor:
 
 ```properties
 storeFile=/absolute/path/outside/the/repository/release.jks
 keyAlias=chatwright-release
-password=<keystore password>
+password=<existing keystore password>
 ```
 
-For an existing JKS with a separate key password, add `keyPassword`. The format
-is Java Properties: escape literal backslashes, including those in passwords,
-as `\\`; avoid leading whitespace in values.
+The established PKCS12 uses the same store and key password. `keyPassword` is
+optional for an existing store that requires it. Java Properties requires literal
+backslashes to be escaped as `\\`; take care with leading whitespace. Never
+print this file or put a password in an environment variable or shell argument.
+Both the properties path and keystore path must be absolute and resolve outside
+the repository, with no group/other permission bits on POSIX filesystems.
 
-Protect both files before building:
+Release tasks check the private key, authentication, certificate validity,
+non-debug identity and SHA-256 of the certificate's DER encoding. A different
+valid certificate fails with an explicit signing-identity mismatch. APK packaging,
+AAB packaging/signing and release lifecycle tasks depend on the guard; debug
+signing remains independent. Do not exclude the validation task with `-x`.
+
+The configuration cache is disabled in `gradle.properties`; explicit cache
+activation also fails before signing secrets are read. Do not enable build scans,
+credential diagnostics or verbose signing logs. Signing properties and keystores
+are ignored by Git, but must still remain outside the checkout. No CI signing
+secrets are configured by this process.
+
+Run the focused integration checks after sourcing the Android toolchain:
 
 ```bash
-chmod 600 /absolute/path/outside/the/repository/release.jks
-chmod 600 src-tauri/gen/android/keystore.properties
-git check-ignore -v src-tauri/gen/android/keystore.properties
+python3 tests/android-signing.py
 ```
 
-Keystores (`*.jks`, `*.keystore`, `*.p12`) and signing properties are ignored.
-Keep the private key outside the repository regardless. Release tasks validate
-the private-key entry, passwords, certificate validity and owner-only permissions
-on POSIX filesystems. Missing credentials and default debug identities fail the
-release signing check. Gradle's configuration cache is disabled to avoid saving
-passwords in its serialised configuration. Do not enable build scans or verbose
-credential diagnostics for release builds. This process does not configure CI secrets.
+They use disposable external keys and random passwords, exercise actual Gradle
+validation and inspect the APK/AAB guard dependencies. They do not read the
+permanent credentials or package a release with the test key.
 
-Keep encrypted backups of the keystore in two independent secure locations,
-and retain the alias, certificate SHA-256 fingerprint and passwords in a password
-manager. Test recovery by checking a backup copy with `keytool -list -v`, using
-interactive password entry. Never upload the key or signing properties with APKs
-or build evidence.
-
-Google Play App Signing is a separate future decision: an upload key authenticates
-uploads while Google signs delivered APKs with the app signing key. If direct APK
-and Play installations must update each other, plan their signing identity before
-enrolment; a separately generated Play signing key does not automatically preserve
-that continuity.
+Independent encrypted backups and password-manager retention are **pending**.
+The private README is the operational procedure and records completed checks;
+local retained originals do not count as independent backups. Do not upload
+unencrypted signing material. Google Play App Signing and key rotation require a
+separate continuity decision before changing the approved identity or this pin.
 
 ## Serial verification and build
 
 Provide `JAVA_HOME`, `ANDROID_HOME`, `NDK_HOME` and the corresponding tools on
 `PATH`. This machine's existing local setup is available through
 `~/.local/share/chatwright-android-tools/env.sh`; source it in the build shell.
-The repository pins Rust in `rust-toolchain.toml`. Install its
+It also exports the canonical signing-properties path above. The repository
+pins Rust in `rust-toolchain.toml`. Install its
 `aarch64-linux-android` target if needed.
 
 Run verification and packaging serially: both write the shared `dist` directory.
@@ -122,8 +135,8 @@ apkanalyzer files list "$APK"
 sha256sum "$APK"
 ```
 
-Compare the certificate SHA-256 digest with `keytool -list -v -keystore
-/path/to/release.jks` (interactive password). Confirm the package identifier,
+Require the exact approved certificate SHA-256 above, and compare with
+`keytool -list -v -keystore /path/to/release.jks` (interactive password). Confirm the package identifier,
 version, `debuggable=false`, `usesCleartextTraffic=false`, ARM64 native library,
 production frontend and `frame-src 'none'`. Tauri embeds frontend resources in
 the native library; a missing `assets/index.html` ZIP entry alone is not evidence
