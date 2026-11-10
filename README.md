@@ -104,4 +104,6 @@ The codebase is organised around `src/` for the frontend, `src-tauri/` for the R
 
 Development currently focuses on Linux. Android support is under development and has not yet completed device validation.
 
+See [Android release APKs](ANDROID_RELEASE.md) for local release signing, APK verification and installation with existing data preserved.
+
 ChatWright is an evolving personal project. Its interfaces, features and internal architecture may change during the alpha stage.
