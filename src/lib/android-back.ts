@@ -8,22 +8,25 @@ export function dismissForAndroidBack(): boolean {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
     );
   const focused = document.activeElement ?? document;
-  // A focused popup gets first refusal, including popups outside a dialog's DOM.
-  if (escapeFrom(focused)) return true;
-  // Android can leave focus on body after an IME/overlay transition. Local
-  // handlers (notably the Artifact panel) must still receive dismissal before
-  // Back falls through to finishing the activity.
-  const overlay = [...document.querySelectorAll<HTMLElement>('[role="dialog"], .artifact-panel')]
-    .filter((element) => {
-      const style = getComputedStyle(element);
-      return (
-        !element.closest('[hidden], [inert]') &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden'
-      );
-    })
-    .at(-1);
-  return !!overlay && !overlay.contains(focused) && escapeFrom(overlay);
+  // Resolve the overlay before dispatch: a window-level dialog handler would
+  // otherwise consume Escape from body before a nested menu can receive it.
+  const overlays = [
+    ...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="menu"], .artifact-panel'),
+  ].filter((element) => {
+    const style = getComputedStyle(element);
+    return (
+      !element.closest('[hidden], [inert]') &&
+      style.display !== 'none' &&
+      style.visibility !== 'hidden'
+    );
+  });
+  // Non-inert menus float above their surfaces, including a side-by-side
+  // Artifact that follows the composer in DOM order. Modal siblings are inert.
+  const overlay =
+    overlays.filter((element) => element.getAttribute('role') === 'menu').at(-1) ?? overlays.at(-1);
+  // Keep focused controls' Escape behaviour inside the topmost surface. After
+  // native focus loss, route directly to that surface's existing dismissal guard.
+  return escapeFrom(overlay && !overlay.contains(focused) ? overlay : focused);
 }
 
 /** Register only in Android's native WebView; dispose even if mounting ends
