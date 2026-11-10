@@ -18,6 +18,7 @@ build
 local.properties
 key.properties
 keystore.properties
+signing.properties
 
 /.tauri
 /tauri.settings.gradle

@@ -17,6 +17,7 @@ node_modules/
 local.properties
 key.properties
 keystore.properties
+signing.properties
 
 # Historical specifications and working notes stay local.
 /docs/
