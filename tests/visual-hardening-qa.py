@@ -235,6 +235,25 @@ def main() -> None:
                 )
                 context.close()
 
+            # Match the native Android landscape viewport after the IME opens.
+            # This is a CSS geometry regression, not evidence of native IME behaviour.
+            context = browser.new_context(
+                viewport={"width": 754, "height": 344}, has_touch=True, is_mobile=True
+            )
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(f"{args.base_url}/tests/qa.html?count=2&theme={theme}")
+            composer = page.get_by_role("textbox", name="Message", exact=True)
+            composer.fill("A landscape draft")
+            for height in [155, 344, 155, 344]:
+                page.set_viewport_size({"width": 754, "height": height})
+                bounds = page.get_by_role("button", name="Send", exact=True).bounding_box()
+                assert bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= height, bounds
+                expect(composer).to_be_focused()
+            page.set_viewport_size({"width": 754, "height": 155})
+            screenshot(page, f"{theme}-landscape-keyboard-height")
+            context.close()
+
             # Both populated sections retain exactly one contextual creation control.
             context = browser.new_context(viewport={"width": 1440, "height": 1080})
             page = context.new_page()

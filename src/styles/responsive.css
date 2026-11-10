@@ -225,6 +225,19 @@
     grid-template-columns: 1fr;
   }
 }
+/* A landscape IME can leave less space than the header and composer require. */
+@media (pointer: coarse) and (max-height: 320px) {
+  .chat-header {
+    min-height: 0;
+    max-height: 30dvh;
+    overflow: auto;
+  }
+  .composer-wrap {
+    min-height: 0;
+    overflow-y: auto;
+    padding-block: var(--space-1);
+  }
+}
 /* Short landscape windows need one scroll owner to keep every category reachable. */
 @media (max-width: 700px) and (max-height: 540px) {
   .settings-dialog .dialog-body {
