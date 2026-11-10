@@ -89,7 +89,9 @@
     if (open && !contains(event.target)) close();
   }}
   onresize={() => {
-    if (open) close(true);
+    // Moving focus from the Android keyboard to this menu resizes the WebView.
+    // Keep the user's menu open and anchor it to the composer's new position.
+    if (open && menu) placeMenu(menu);
   }}
 />
 <div

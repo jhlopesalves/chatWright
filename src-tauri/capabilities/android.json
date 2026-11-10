@@ -1,0 +1,7 @@
+{
+  "identifier": "android",
+  "description": "Finish the Android activity after an unhandled system Back press",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:app:allow-exit"]
+}

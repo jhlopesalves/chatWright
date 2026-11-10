@@ -2,6 +2,7 @@
   import ProductBrand from './components/ProductBrand.svelte';
   import { onMount, tick } from 'svelte';
   import { api, errorText } from './lib/api';
+  import { installAndroidBackHandler } from './lib/android-back';
   import type {
     Assistant,
     AssistantInput,
@@ -286,6 +287,9 @@
     }
   }
   onMount(() => {
+    const removeAndroidBackHandler = installAndroidBackHandler((cause) => {
+      error = errorText(cause);
+    });
     narrowViewport = window.innerWidth <= 700;
     artifactOverlay = window.innerWidth < 1280;
     appearance = loadAppearance();
@@ -303,6 +307,7 @@
         loading = false;
       });
     return () => {
+      removeAndroidBackHandler();
       actions.dispose();
       generation.dispose();
       session.dispose();
