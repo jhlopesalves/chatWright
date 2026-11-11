@@ -4,6 +4,44 @@ Status: implemented as an opt-in development experiment, with synthetic data onl
 No production Firebase project, provider request, owner database, physical phone
 or release signing credential was used.
 
+## Campaign 03A update
+
+The current implementation uses schema 13 and portable **v2**. See
+[Campaign 03A](CAMPAIGN_03A.md) for ordering/provenance invariants, conflict rules,
+compatibility limits and verification. The opt-in lab remains available with the
+same isolation, emulator-only endpoints and release-feature prohibition.
+
+V2 stores portable positions and predecessors, permits equal/non-monotonic RFC
+3339 timestamps, imports with `provenance=imported` and `usage_local=0`, and rejects
+competing continuations. It never sets branch provenance on an imported message.
+V1 JSON and emulator envelopes are rejected explicitly. Use fresh synthetic data
+in `synthetic-sync-v2`; old `synthetic-sync-v1` stores remain untouched. Their
+causality cannot be reconstructed automatically. No union-based compatibility
+merge remains in the current code.
+
+The real emulator regression remains runnable with the tooling below:
+
+```bash
+cargo test --locked --manifest-path src-tauri/Cargo.toml \
+  --features experimental-sync --lib real_emulators -- --ignored --nocapture
+```
+
+For a compatible native sequence, seed/publish Ubuntu (`initial`), retrieve on
+Android (`initial`), append Ubuntu (`offline`), publish Ubuntu (`publish`), then
+run Android `linear` and Ubuntu `final`. Android `linear` receives Ubuntu's head
+**before** appending. For an independent-continuation conflict, append separately
+on both stores, publish one, and run the other driver's `conflict` stage. The
+Rust emulator regression automates this conflict and proves local/remote
+preservation. A rejected conflict requires a future explicit recovery policy.
+
+## Archived Campaign 02B description and evidence
+
+The sections below record the implementation and observations at `af89d74`.
+Their schema-12/v1 timestamp union and four-message concurrent-convergence trace
+are historical evidence, not current semantics. The old offline union procedure
+must now produce an explicit conflict. Current QA drivers use the v2 directory
+and include separate compatible-linear and conflict stages.
+
 ## Architecture assessment
 
 SQLite schema 12 remains authoritative. `db::open` owns migrations, foreign-key
