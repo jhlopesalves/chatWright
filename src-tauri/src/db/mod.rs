@@ -8,6 +8,8 @@ mod conversations;
 mod folders;
 mod messages;
 mod models;
+#[cfg(any(test, feature = "experimental-sync"))]
+pub(crate) mod portable;
 mod search;
 mod settings;
 pub(crate) mod surfaces;
