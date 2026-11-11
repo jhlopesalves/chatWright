@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Experimental snapshot envelope. Rust validates the full portable contract.
+    // No list, delete, nested collection or cross-user access is granted.
+    match /users/{uid}/conversations/{id} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function envelope() {
+        return request.resource.data.keys().hasOnly(['version', 'payload'])
+          && request.resource.data.version == 1
+          && request.resource.data.payload is string
+          && request.resource.data.payload.size() <= 262144;
+      }
+      allow get: if owner();
+      allow create, update: if owner() && envelope();
+      allow list, delete: if false;
+    }
+  }
+}

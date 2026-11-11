@@ -22,6 +22,13 @@ mod surfaces;
 mod tools;
 mod web;
 
+#[cfg(all(feature = "experimental-sync", not(debug_assertions)))]
+compile_error!(
+    "experimental-sync is restricted to development builds; remove it for release packaging"
+);
+#[cfg(feature = "experimental-sync")]
+pub mod sync_experiment;
+
 use generation::Generations;
 use state::AppState;
 use std::sync::{Arc, Mutex};
@@ -29,10 +36,12 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            #[cfg(feature = "experimental-sync")]
+            let dir = sync_experiment::isolated_directory(&dir)?;
             let database = Arc::new(db::open(&dir.join("personal-chat.sqlite3"))?);
             let attachments = attachments::Store::new(dir.join("attachments"))?;
             attachments.startup_cleanup(&database)?;
@@ -47,6 +56,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(feature = "experimental-sync")]
+            sync_experiment::sync_experiment,
             commands::platform::artifact_execution_available,
             commands::settings::get_settings,
             commands::settings::save_settings,
@@ -83,7 +94,14 @@ pub fn run() {
             commands::attachments::abort_attachment,
             commands::attachments::discard_attachments,
             commands::attachments::attachment_image
-        ])
+        ]);
+    #[cfg(feature = "experimental-sync")]
+    let builder = builder.on_page_load(|webview, payload| {
+        if payload.event() == tauri::webview::PageLoadEvent::Finished {
+            let _ = webview.eval(include_str!("../../experiments/firebase-sync/controls.js"));
+        }
+    });
+    builder
         .run(tauri::generate_context!())
         .expect("Tauri application failed to start");
 }

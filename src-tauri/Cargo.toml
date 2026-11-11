@@ -10,6 +10,11 @@ publish = false
 name = "personal_chat_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "sync-lab"
+path = "src/bin/sync-lab.rs"
+required-features = ["experimental-sync"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
