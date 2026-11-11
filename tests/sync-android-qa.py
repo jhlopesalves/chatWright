@@ -110,12 +110,16 @@ def main() -> None:
         "initial": ["sync", "sync"],
         "offline": ["append-android", "sync"],
         "reconnect": ["sync"],
+        "linear": ["sync", "append-android", "sync", "inspect"],
+        "conflict": ["sync"],
         "final": ["sync", "sync", "inspect"],
     }[stage]
     trace = []
     for action in actions:
         result = page.action(action)
-        if stage == "offline" and action == "sync":
+        if stage == "conflict":
+            assert "Conflict" in result, result
+        elif stage == "offline" and action == "sync":
             assert "local changes retained" in result, result
         else:
             assert json.loads(result)["conversationCount"] == 1, result
@@ -123,7 +127,7 @@ def main() -> None:
     messages = page.evaluate(
         f"window.__TAURI_INTERNALS__.invoke('list_messages',{{conversationId:{json.dumps(CONVERSATION)}}})"
     )
-    assert len(messages) == {"initial": 2, "offline": 3, "reconnect": 3, "final": 4}[stage]
+    assert len(messages) == {"initial": 2, "offline": 3, "reconnect": 3, "linear": 4, "conflict": 3, "final": 4}[stage]
     conversations = page.evaluate("window.__TAURI_INTERNALS__.invoke('list_conversations')")
     assert len(conversations) == 1 and conversations[0]["id"] == CONVERSATION
     page.call("Page.reload", {})
@@ -133,7 +137,9 @@ def main() -> None:
     page.evaluate("document.getElementById('synthetic-sync-lab').open=false")
     text = page.evaluate("document.querySelector('main')?.innerText || document.body.innerText")
     assert "Synthetic Ubuntu question" in text and "SQLite remains the local source" in text
-    if stage == "final":
+    assert "Branched from" not in text
+    assert all(message["provenance"] == "imported" and not message["historyCopy"] and not message["usageLocal"] for message in messages)
+    if stage in {"linear", "final"}:
         assert (
             "Synthetic Ubuntu continuation" in text and "Synthetic Android continuation" in text
         )

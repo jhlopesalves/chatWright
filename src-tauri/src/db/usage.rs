@@ -90,7 +90,7 @@ pub fn usage(
                 COALESCE(SUM(CASE WHEN (w.enabled=1 OR w.used=1) AND w.unknown_cost=1 THEN 1 ELSE 0 END),0),
                 COALESCE(SUM(CASE WHEN (w.enabled=1 OR w.used=1) AND w.unknown_cost=1 AND w.included_in_reported_total=1 THEN 1 ELSE 0 END),0)
             FROM messages m LEFT JOIN message_web w ON w.message_id=m.id
-            WHERE role='assistant' AND history_copy=0
+            WHERE role='assistant' AND usage_local=1
                 AND (status='complete' OR w.used=1 OR (w.enabled=1 AND w.unknown_cost=1) OR (w.message_id IS NOT NULL AND m.cost_source IS NOT NULL))
                 AND (?1 != 'conversation' OR conversation_id=?2)
                 AND (?1 = 'conversation' OR (julianday(created_at)>=julianday(?3)

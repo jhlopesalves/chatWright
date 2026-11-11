@@ -266,7 +266,7 @@ fn renamed_app_reopens_legacy_fixture_without_losing_saved_state() {
         );
         assert_eq!(
             connection.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?,
-            12
+            13
         );
         Ok(())
     })

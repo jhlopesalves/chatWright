@@ -27,7 +27,7 @@ spec.loader.exec_module(qa)
 
 def main() -> None:
     stage = sys.argv[1]
-    assert stage in {"initial", "offline", "final", "disabled"}
+    assert stage in {"initial", "offline", "publish", "final", "conflict", "disabled"}
     repo = Path(__file__).resolve().parents[1]
     root = Path(
         "/tmp/chatwright-sync-disabled" if stage == "disabled" else "/tmp/chatwright-sync-native"
@@ -73,22 +73,26 @@ def main() -> None:
             assert "Campaign 02B" not in qa.visible_text(app)
             database = root / "data/dev.jhonatan.personalchat/personal-chat.sqlite3"
             with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
-                assert connection.execute("PRAGMA user_version").fetchone()[0] == 12
+                assert connection.execute("PRAGMA user_version").fetchone()[0] == 13
                 assert connection.execute("SELECT count(*) FROM conversations").fetchone()[0] == 0
-            assert not (database.parent / "synthetic-sync-v1").exists()
-            print(json.dumps({"stage": stage, "normalSchema": 12, "labAbsent": True}))
+            assert not (database.parent / "synthetic-sync-v2").exists()
+            print(json.dumps({"stage": stage, "normalSchema": 13, "labAbsent": True}))
             return
         qa.find(app, "Seed synthetic chat")
         actions = {
             "initial": ["Seed synthetic chat", "Synchronise emulator"],
             "offline": ["Append Ubuntu", "Test disconnected"],
+            "publish": ["Synchronise emulator"],
+            "conflict": ["Synchronise emulator"],
             "final": ["Synchronise emulator", "Synchronise emulator", "Inspect local store"],
         }[stage]
         for label in actions:
             qa.activate(app, label)
             time.sleep(1)
             text = qa.visible_text(app)
-            if label == "Test disconnected":
+            if stage == "conflict":
+                assert "Conflict" in text, text[-3000:]
+            elif label == "Test disconnected":
                 assert "local changes retained" in text
             else:
                 assert '"conversationCount": 1' in text, text[-3000:]
@@ -104,15 +108,16 @@ def main() -> None:
         text = qa.visible_text(app)
         assert "Synthetic Ubuntu question" in text
         assert "SQLite remains the local source" in text
+        assert "Branched from" not in text
         if stage == "final":
             assert "Synthetic Android continuation" in text
         (output / f"desktop-{stage}-accessible.txt").write_text(text)
-        database = root / "data/dev.jhonatan.personalchat/synthetic-sync-v1/personal-chat.sqlite3"
+        database = root / "data/dev.jhonatan.personalchat/synthetic-sync-v2/personal-chat.sqlite3"
         with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
             rows = connection.execute(
-                "SELECT id,role,content,created_at FROM messages ORDER BY created_at,rowid"
+                "SELECT id,role,content,created_at FROM messages ORDER BY position"
             ).fetchall()
-            assert len(rows) == {"initial": 2, "offline": 3, "final": 4}[stage]
+            assert len(rows) == {"initial": 2, "offline": 3, "publish": 3, "conflict": 3, "final": 4}[stage]
             assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         (output / f"desktop-{stage}.json").write_text(
             json.dumps({"database": str(database), "rows": rows}, indent=2)

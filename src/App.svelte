@@ -1103,13 +1103,13 @@
             onAction={conversationAction}
           />
         </header>
-        {#if currentConversation.branchedFromConversationId || messages.some((message) => message.historyCopy)}
+        {#if currentConversation.branchedFromConversationId || messages.some((message) => message.provenance === 'branch_copy')}
           <p class="branch-provenance">
             Branched from “{conversations.find(
               (chat) => chat.id === currentConversation?.branchedFromConversationId,
             )?.title ?? 'a previous conversation'}”{!$session.page.hasMoreAfter &&
-            messages.filter((message) => message.historyCopy).at(-1)?.createdAt
-              ? ` · ${new Date(messages.filter((message) => message.historyCopy).at(-1)!.createdAt).toLocaleString()}`
+            messages.filter((message) => message.provenance === 'branch_copy').at(-1)?.createdAt
+              ? ` · ${new Date(messages.filter((message) => message.provenance === 'branch_copy').at(-1)!.createdAt).toLocaleString()}`
               : ''}
           </p>
         {/if}

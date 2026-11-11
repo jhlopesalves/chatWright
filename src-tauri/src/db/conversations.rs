@@ -326,8 +326,8 @@ pub fn delete_conversation(db: &Db, id: &str) -> AppResult<()> {
 }
 
 /// Copy exactly the canonical prefix ending at a stable persisted identity.
-/// No timestamp-only cut-off: equal timestamps use the same rowid ordering as
-/// list_messages. A branch has its own rows but shares attachment entities.
+/// Positions use the same persisted ordering as list_messages. A branch has its
+/// own rows but shares attachment entities.
 pub fn branch_conversation(
     db: &Db,
     conversation_id: &str,
@@ -391,7 +391,7 @@ fn branch_prefix(
     };
     for message in &history[..prefix_len] {
         let copied_id = new_id();
-        tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,provider_state,error,history_copy) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)", params![copied_id,id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id,message.provider_state,message.error]).map_err(|e| e.to_string())?;
+        tx.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,provider_state,error,history_copy,provenance,usage_local) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,'branch_copy',0)", params![copied_id,id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id,message.provider_state,message.error]).map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO message_attachments(message_id,attachment_id,position) SELECT ?1,attachment_id,position FROM message_attachments WHERE message_id=?2", params![copied_id,message.id]).map_err(|e| e.to_string())?;
         super::tool_runs::copy(&tx, &message.id, &copied_id, &message.tool_runs)
             .map_err(|e| e.to_string())?;
@@ -405,8 +405,8 @@ fn branch_prefix(
     }
     if let Some(content) = edited_content {
         let edited_id = new_id();
-        // Imported/future-dated history must still sort before the new turn.
-        let time = now().max(history[end].created_at.clone());
+        // The new position follows the prefix regardless of clock skew.
+        let time = now();
         tx.execute(
             "INSERT INTO messages(id,conversation_id,role,content,status,created_at)
              VALUES (?1,?2,'user',?3,'complete',?4)",

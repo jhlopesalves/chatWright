@@ -57,6 +57,7 @@ pub(super) fn memory_database() -> Db {
     connection
         .execute_batch(include_str!("../../migrations/012_explainers.sql"))
         .unwrap();
+    super::connection::migrate_message_identity(&mut connection).unwrap();
     Mutex::new(connection)
 }
 

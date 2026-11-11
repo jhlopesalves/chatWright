@@ -196,7 +196,14 @@ test('web enabled without search does not claim web use', () => {
 });
 
 test('copied web-grounded history keeps sources and omits charges', async () => {
-  render(ChatMessage, { message: { ...webMessage, historyCopy: true } });
+  render(ChatMessage, {
+    message: {
+      ...webMessage,
+      historyCopy: true,
+      provenance: 'branch_copy' as const,
+      usageLocal: false,
+    },
+  });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Sources · 1' }));
   expect(screen.getByRole('link', { name: 'Current documentation' })).toBeTruthy();
   expect(screen.queryByText('Copied history')).toBeNull();

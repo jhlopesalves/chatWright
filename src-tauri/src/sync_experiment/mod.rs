@@ -17,7 +17,7 @@ pub(crate) const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 /// A fixed dedicated child directory is the only application store in lab builds.
 /// No path supplied through IPC or Firebase can influence this selection.
 pub(crate) fn isolated_directory(base: &Path) -> AppResult<PathBuf> {
-    let directory = base.join("synthetic-sync-v1");
+    let directory = base.join("synthetic-sync-v2");
     if directory.is_symlink() {
         return Err("Synthetic lab directory must not be a symlink".into());
     }
@@ -31,12 +31,12 @@ pub(crate) fn isolated_directory(base: &Path) -> AppResult<PathBuf> {
         {
             return Err("Refusing to adopt a non-empty unmarked lab directory".into());
         }
-        std::fs::write(&marker, b"ChatWright Campaign 02B synthetic data only\n")
+        std::fs::write(&marker, b"ChatWright Campaign 03A synthetic data only\n")
             .map_err(|e| e.to_string())?;
     }
     if marker.is_symlink()
         || std::fs::read(&marker).map_err(|e| e.to_string())?
-            != b"ChatWright Campaign 02B synthetic data only\n"
+            != b"ChatWright Campaign 03A synthetic data only\n"
     {
         return Err("Invalid synthetic lab marker".into());
     }
@@ -55,7 +55,7 @@ pub(crate) fn isolated_directory(base: &Path) -> AppResult<PathBuf> {
 
 fn fixture() -> PortableConversation {
     PortableConversation {
-        version: 1,
+        version: 2,
         id: CONVERSATION.into(),
         title: "Campaign 02B synthetic conversation".into(),
         provider_id: "openai".into(),
@@ -65,6 +65,8 @@ fn fixture() -> PortableConversation {
         messages: vec![
             PortableMessage {
                 id: "22222222-2222-4222-8222-222222222222".into(),
+                position: 0,
+                predecessor_id: None,
                 role: "user".into(),
                 content: "Synthetic Ubuntu question: does portable history survive transfer?"
                     .into(),
@@ -75,6 +77,8 @@ fn fixture() -> PortableConversation {
             },
             PortableMessage {
                 id: "33333333-3333-4333-8333-333333333333".into(),
+                position: 1,
+                predecessor_id: Some("22222222-2222-4222-8222-222222222222".into()),
                 role: "assistant".into(),
                 content: "Synthetic answer: SQLite remains the local source of application state."
                     .into(),
@@ -108,6 +112,8 @@ fn append(db: &Db, device: &str) -> AppResult<()> {
     }
     data.messages.push(PortableMessage {
         id: id.into(),
+        position: data.messages.len() as i64,
+        predecessor_id: data.messages.last().map(|message| message.id.clone()),
         role: "user".into(),
         content: content.into(),
         status: "complete".into(),
@@ -115,8 +121,6 @@ fn append(db: &Db, device: &str) -> AppResult<()> {
         provider_id: None,
         model_id: None,
     });
-    data.messages
-        .sort_by(|a, b| a.created_at.cmp(&b.created_at));
     data.updated_at = data.updated_at.max(time.into());
     portable::apply(db, &data)?;
     Ok(())

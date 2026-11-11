@@ -24,7 +24,7 @@ async fn endpoint_allowlist_rejects_production_and_path_injection() {
 #[test]
 fn isolated_store_refuses_unmarked_existing_data() {
     let root = std::env::temp_dir().join(format!("chatwright-guard-{}", db::new_id()));
-    let directory = root.join("synthetic-sync-v1");
+    let directory = root.join("synthetic-sync-v2");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("existing.txt"), b"preserve").unwrap();
     assert!(isolated_directory(&root).is_err());
@@ -39,7 +39,7 @@ fn isolated_store_refuses_unmarked_existing_data() {
 /// Deliberately ignored in ordinary checks, never replaced by a mock transport.
 #[tokio::test]
 #[ignore = "requires Firebase emulators: experiments/firebase-sync/firebase.json"]
-async fn real_emulators_converge_and_enforce_user_boundaries() {
+async fn real_emulators_reject_divergence_and_enforce_user_boundaries() {
     let owner = Firebase::sign_in("127.0.0.1", "owner", false)
         .await
         .unwrap();
@@ -64,7 +64,7 @@ async fn real_emulators_converge_and_enforce_user_boundaries() {
     );
     let url = owner.document_url(&base.id).unwrap();
     let envelope =
-        json!({"fields":{"version":{"integerValue":"1"},"payload":{"stringValue":"{}"}}});
+        json!({"fields":{"version":{"integerValue":"2"},"payload":{"stringValue":"{}"}}});
     for method in [reqwest::Method::GET, reqwest::Method::PATCH] {
         let mut anon = owner.client.request(method.clone(), &url);
         let mut alien = other.authenticated(method.clone(), url.clone());
@@ -120,7 +120,7 @@ async fn real_emulators_converge_and_enforce_user_boundaries() {
         reqwest::StatusCode::FORBIDDEN
     );
     let invalid_envelope =
-        json!({"fields":{"version":{"integerValue":"2"},"payload":{"stringValue":"{}"}}});
+        json!({"fields":{"version":{"integerValue":"1"},"payload":{"stringValue":"{}"}}});
     assert_eq!(
         owner
             .authenticated(reqwest::Method::PATCH, url.clone())
@@ -154,6 +154,8 @@ async fn real_emulators_converge_and_enforce_user_boundaries() {
         message.id = id;
         message.created_at = time.into();
         message.content = text.into();
+        message.position = data.messages.len() as i64;
+        message.predecessor_id = data.messages.last().map(|message| message.id.clone());
         data.messages.push(message);
         data.updated_at = time.into();
     }
@@ -166,18 +168,21 @@ async fn real_emulators_converge_and_enforce_user_boundaries() {
     let stale = owner.fetch(&base.id).await.unwrap().unwrap();
     assert!(owner.publish(&left, Some(&stale.revision)).await.unwrap());
     assert!(!same.publish(&right, Some(&stale.revision)).await.unwrap());
-    synchronise(&b, &same, &base.id).await.unwrap();
-    synchronise(&a, &owner, &base.id).await.unwrap();
-    for _ in 0..3 {
-        synchronise(&a, &owner, &base.id).await.unwrap();
-        synchronise(&b, &same, &base.id).await.unwrap();
+    // V2 rejects the competing continuation that Campaign 02B unioned.
+    for _ in 0..2 {
+        assert!(synchronise(&b, &same, &base.id)
+            .await
+            .unwrap_err()
+            .contains("Conflict"));
+        assert_eq!(portable::export(&b, &base.id).unwrap(), Some(right.clone()));
+        assert_eq!(owner.fetch(&base.id).await.unwrap().unwrap().data, left);
     }
+    synchronise(&a, &owner, &base.id).await.unwrap();
     let converged = portable::export(&a, &base.id).unwrap().unwrap();
-    assert_eq!(converged.messages.len(), 4);
-    assert_eq!(
-        Some(converged.clone()),
-        portable::export(&b, &base.id).unwrap()
-    );
+    assert_eq!(converged, left);
+    // A third store can still retrieve the compatible linear snapshot.
+    let (path_c, c) = temporary_store();
+    assert_eq!(synchronise(&c, &same, &base.id).await.unwrap(), converged);
     let mut conflict = converged.clone();
     conflict.messages[0].content = "Divergent same ID".into();
     let snapshot = owner.fetch(&base.id).await.unwrap().unwrap();
@@ -203,15 +208,14 @@ async fn real_emulators_converge_and_enforce_user_boundaries() {
         .status()
         .is_success());
     assert!(synchronise(&b, &same, &base.id).await.is_err());
-    assert_eq!(portable::export(&b, &base.id).unwrap(), Some(converged));
+    assert_eq!(portable::export(&b, &base.id).unwrap(), Some(right));
     // Remote success followed by local import failure is retryable. Force a
     // failure after the first insert and check the transaction left no rows.
     let mut retry = fixture();
     retry.id = db::new_id();
-    retry
-        .messages
-        .iter_mut()
-        .for_each(|message| message.id = db::new_id());
+    retry.messages[0].id = db::new_id();
+    retry.messages[1].id = db::new_id();
+    retry.messages[1].predecessor_id = Some(retry.messages[0].id.clone());
     assert!(owner.publish(&retry, None).await.unwrap());
     let (_, retry_db) = temporary_store();
     retry_db
@@ -233,5 +237,5 @@ async fn real_emulators_converge_and_enforce_user_boundaries() {
         synchronise(&retry_db, &owner, &retry.id).await.unwrap(),
         retry
     );
-    println!("Firebase proof: conversation={} stores={},{} messages=4 same_uid=true cross_user=403 anonymous=403 outside=403 stale_write=rejected conflict=preserved invalid=preserved",base.id,path_a.display(),path_b.display());
+    println!("Firebase proof: conversation={} stores={},{} messages=3 competing_heads=rejected compatible_store={} same_uid=true cross_user=403 anonymous=403 outside=403 stale_write=rejected conflict=preserved invalid=preserved",base.id,path_a.display(),path_b.display(),path_c.display());
 }

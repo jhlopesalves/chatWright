@@ -23,8 +23,9 @@ impl Drop for Store {
 }
 
 fn fixture() -> PortableConversation {
+    let user_id = db::new_id();
     PortableConversation {
-        version: 1,
+        version: 2,
         id: db::new_id(),
         title: "Synthetic portable test".into(),
         provider_id: "openai".into(),
@@ -33,7 +34,9 @@ fn fixture() -> PortableConversation {
         updated_at: "2026-11-10T10:00:01.000000000Z".into(),
         messages: vec![
             PortableMessage {
-                id: db::new_id(),
+                id: user_id.clone(),
+                position: 0,
+                predecessor_id: None,
                 role: "user".into(),
                 content: "Synthetic question".into(),
                 status: "complete".into(),
@@ -43,6 +46,8 @@ fn fixture() -> PortableConversation {
             },
             PortableMessage {
                 id: db::new_id(),
+                position: 1,
+                predecessor_id: Some(user_id),
                 role: "assistant".into(),
                 content: "Synthetic answer".into(),
                 status: "complete".into(),
@@ -83,7 +88,7 @@ fn independent_files_preserve_identity_interfaces_triggers_and_idempotency() {
             .unwrap()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        12
+        13
     );
 }
 
@@ -91,14 +96,12 @@ fn independent_files_preserve_identity_interfaces_triggers_and_idempotency() {
 fn invalid_versions_duplicates_unknown_fields_and_ordering_fail() {
     let data = fixture();
     for mutate in [
-        |x: &mut PortableConversation| x.version = 2,
+        |x: &mut PortableConversation| x.version = 1,
         |x: &mut PortableConversation| x.messages.push(x.messages[0].clone()),
-        |x: &mut PortableConversation| x.messages[1].created_at = x.messages[0].created_at.clone(),
+        |x: &mut PortableConversation| x.messages[1].predecessor_id = None,
         |x: &mut PortableConversation| x.messages[0].status = "partial".into(),
         |x: &mut PortableConversation| x.messages[0].id = "../../secret".into(),
-        |x: &mut PortableConversation| {
-            x.messages[0].created_at = "2026-11-10T10:00:00+01:00".into()
-        },
+        |x: &mut PortableConversation| x.messages[0].created_at = "not a timestamp".into(),
         |x: &mut PortableConversation| x.messages[0].content = "x".repeat(65537),
     ] {
         let mut invalid = data.clone();
@@ -111,50 +114,192 @@ fn invalid_versions_duplicates_unknown_fields_and_ordering_fail() {
     assert!(PortableConversation::decode(&vec![b' '; MAX_BYTES + 1]).is_err());
 }
 
+fn append(data: &mut PortableConversation, role: &str, text: &str) {
+    let predecessor_id = data.messages.last().map(|message| message.id.clone());
+    data.messages.push(PortableMessage {
+        id: db::new_id(),
+        position: data.messages.len() as i64,
+        predecessor_id,
+        role: role.into(),
+        content: text.into(),
+        status: "complete".into(),
+        // Deliberately earlier than the conversation and identical on devices.
+        created_at: "2024-01-01T01:00:00-03:00".into(),
+        provider_id: (role == "assistant").then(|| "openai".into()),
+        model_id: (role == "assistant").then(|| "synthetic-no-inference".into()),
+    });
+}
+
 #[test]
-fn offline_union_converges_without_overwriting_divergent_records() {
-    let a = Store::new();
-    let b = Store::new();
-    let base = fixture();
-    apply(&a.db, &base).unwrap();
-    apply(&b.db, &base).unwrap();
-    let mut left = base.clone();
-    let mut right = base.clone();
-    for (data, time, content) in [
-        (
-            &mut left,
-            "2026-11-10T10:00:02.000000000Z",
-            "Ubuntu offline",
-        ),
-        (
-            &mut right,
-            "2026-11-10T10:00:03.000000000Z",
-            "Android offline",
-        ),
-    ] {
-        let mut message = base.messages[0].clone();
-        message.id = db::new_id();
-        message.created_at = time.into();
-        message.content = content.into();
-        data.messages.push(message);
-        data.updated_at = time.into();
+fn competing_turns_and_independent_responses_reject_without_mutation_and_allow_retry() {
+    for first_role in ["user", "assistant"] {
+        let a = Store::new();
+        let b = Store::new();
+        let base = fixture();
+        apply(&a.db, &base).unwrap();
+        apply(&b.db, &base).unwrap();
+        let mut left = base.clone();
+        let mut right = base.clone();
+        append(&mut left, first_role, "Ubuntu continuation");
+        append(&mut right, first_role, "Android continuation");
+        if first_role == "user" {
+            append(&mut left, "assistant", "Answer to Ubuntu only");
+            append(&mut right, "assistant", "Answer to Android only");
+        }
+        apply(&a.db, &left).unwrap();
+        apply(&b.db, &right).unwrap();
+        for (store, incoming, unchanged) in [(&a, &right, &left), (&b, &left, &right)] {
+            let changes = store.db.lock().unwrap().total_changes();
+            for _ in 0..2 {
+                assert!(apply(&store.db, incoming).unwrap_err().contains("Conflict"));
+                assert_eq!(
+                    export(&store.db, &base.id).unwrap().as_ref(),
+                    Some(unchanged)
+                );
+            }
+            assert_eq!(store.db.lock().unwrap().total_changes(), changes);
+        }
+        // Rejected conflicts leave a compatible retry usable, without selecting
+        // either conflicting dialogue as an automatic winner.
+        let mut compatible = left.clone();
+        append(&mut compatible, "user", "Explicit linear follow-up");
+        assert_eq!(apply(&a.db, &compatible).unwrap(), compatible);
+        assert_eq!(apply(&a.db, &base).unwrap(), compatible);
+        let mut divergent = compatible.clone();
+        divergent.messages[0].content = "Changed same identity".into();
+        assert!(apply(&a.db, &divergent).unwrap_err().contains("Conflict"));
+        divergent = compatible.clone();
+        divergent.title = "Changed title".into();
+        assert!(apply(&a.db, &divergent).is_err());
+        assert_eq!(export(&a.db, &base.id).unwrap(), Some(compatible));
     }
-    apply(&a.db, &left).unwrap();
-    apply(&b.db, &right).unwrap();
-    apply(&a.db, &right).unwrap();
-    apply(&b.db, &left).unwrap();
-    assert_eq!(
-        export(&a.db, &base.id).unwrap(),
-        export(&b.db, &base.id).unwrap()
+}
+
+#[test]
+fn equal_timestamps_clock_skew_pagination_restart_and_repeated_import_keep_order() {
+    let directory = std::env::temp_dir().join(format!("chatwright-order-{}", db::new_id()));
+    let path = directory.join("synthetic.sqlite3");
+    let mut data = fixture();
+    data.messages[0].created_at = "2026-11-10T10:00:00+00:00".into();
+    data.messages[1].created_at = data.messages[0].created_at.clone();
+    append(&mut data, "user", "Clock behind");
+    data.messages[2].created_at = "2020-01-01T00:00:00.123-03:00".into();
+    append(&mut data, "assistant", "Clock ahead");
+    data.messages[3].created_at = "2030-01-01T00:00:00Z".into();
+    data.validate().unwrap();
+    for reopen in 0..2 {
+        let database = db::open(&path).unwrap();
+        apply(&database, &data).unwrap();
+        let changes = database.lock().unwrap().total_changes();
+        apply(&database, &data).unwrap();
+        assert_eq!(database.lock().unwrap().total_changes(), changes);
+        let page = db::message_page(
+            &database,
+            &data.id,
+            db::MessagePageInput {
+                limit: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(page.has_more_before);
+        assert_eq!(
+            page.messages.iter().map(|m| &m.id).collect::<Vec<_>>(),
+            data.messages[2..].iter().map(|m| &m.id).collect::<Vec<_>>()
+        );
+        let earlier = db::message_page(
+            &database,
+            &data.id,
+            db::MessagePageInput {
+                before: page.before_cursor,
+                limit: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!earlier.has_more_before);
+        assert!(earlier.has_more_after);
+        assert_eq!(earlier.messages[0].id, data.messages[0].id);
+        assert_eq!(export(&database, &data.id).unwrap(), Some(data.clone()));
+        if reopen == 0 {
+            database.lock().unwrap().execute_batch("VACUUM").unwrap();
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn unresolved_predecessors_missing_fields_and_v1_payloads_are_rejected_before_mutation() {
+    let store = Store::new();
+    let data = fixture();
+    for mutate in [
+        |x: &mut PortableConversation| x.messages[0].predecessor_id = Some(db::new_id()),
+        |x: &mut PortableConversation| x.messages[1].predecessor_id = Some(db::new_id()),
+        |x: &mut PortableConversation| x.messages[1].position = 0,
+        |x: &mut PortableConversation| x.messages[1].position = i64::MAX,
+        |x: &mut PortableConversation| x.messages.reverse(),
+    ] {
+        let mut invalid = data.clone();
+        mutate(&mut invalid);
+        assert!(apply(&store.db, &invalid).is_err());
+        assert!(db::list_conversations(&store.db).unwrap().is_empty());
+    }
+    for field in ["predecessorId", "position", "providerId", "modelId"] {
+        let mut value = serde_json::to_value(&data).unwrap();
+        value["messages"][0].as_object_mut().unwrap().remove(field);
+        assert!(
+            PortableConversation::decode(&serde_json::to_vec(&value).unwrap()).is_err(),
+            "{field}"
+        );
+    }
+    let mut old = serde_json::to_value(&data).unwrap();
+    old["version"] = serde_json::json!(1);
+    for message in old["messages"].as_array_mut().unwrap() {
+        message.as_object_mut().unwrap().remove("position");
+        message.as_object_mut().unwrap().remove("predecessorId");
+    }
+    assert!(
+        PortableConversation::decode(&serde_json::to_vec(&old).unwrap())
+            .unwrap_err()
+            .contains("v1")
     );
-    assert_eq!(db::list_messages(&a.db, &base.id).unwrap().len(), 4);
-    let before = export(&a.db, &base.id).unwrap();
-    right.messages[0].content = "Divergence".into();
-    assert!(apply(&a.db, &right).unwrap_err().contains("Conflict"));
-    assert_eq!(export(&a.db, &base.id).unwrap(), before);
-    right = base.clone();
-    right.title = "Changed title".into();
-    assert!(apply(&a.db, &right).is_err());
+}
+
+#[test]
+fn imported_acquisition_and_branch_copy_are_distinct_and_nonbillable() {
+    let store = Store::new();
+    let data = fixture();
+    apply(&store.db, &data).unwrap();
+    let messages = db::list_messages(&store.db, &data.id).unwrap();
+    assert!(messages
+        .iter()
+        .all(|m| m.provenance == "imported" && !m.history_copy && !m.usage_local));
+    let branch = db::branch_conversation(&store.db, &data.id, &data.messages[1].id).unwrap();
+    let copies = db::list_messages(&store.db, &branch.id).unwrap();
+    assert!(copies
+        .iter()
+        .all(|m| m.provenance == "branch_copy" && m.history_copy && !m.usage_local));
+    assert_eq!(copies[0].position, 0);
+    assert_eq!(copies[1].position, 1);
+    assert_eq!(
+        copies[1].predecessor_id.as_deref(),
+        Some(copies[0].id.as_str())
+    );
+    let edited = db::branch_with_edited_user_message(
+        &store.db,
+        &data.id,
+        &data.messages[0].id,
+        "Edited imported question",
+    )
+    .unwrap();
+    let edited_messages = db::list_messages(&store.db, &edited.id).unwrap();
+    assert_eq!(edited_messages[0].provenance, "local");
+    assert!(!edited_messages[0].history_copy);
+    for id in [&data.id, &branch.id, &edited.id] {
+        let usage = db::usage(&store.db, "conversation", Some(id), None, None).unwrap();
+        assert!(usage.by_model.is_empty());
+        assert_eq!(usage.unknown_cost_count, 0);
+    }
 }
 
 #[test]
@@ -311,4 +456,86 @@ fn imported_history_does_not_fabricate_usage_or_unknown_cost() {
     let usage = db::usage(&store.db, "conversation", Some(&data.id), None, None).unwrap();
     assert_eq!(usage.unknown_cost_count, 0);
     assert!(usage.by_model.is_empty());
+}
+
+#[test]
+fn genuine_local_accounting_and_acquisition_survive_an_unsupported_import() {
+    let store = Store::new();
+    let mut data = fixture();
+    // Build an ordinary local history using the same persistence entry points.
+    let chat = db::create_conversation(&store.db, None, Some(("openai", "synthetic-no-inference")))
+        .unwrap();
+    let accepted = db::accept_generation_turn(
+        &store.db,
+        &chat,
+        Some(db::NewUserTurn {
+            content: "Synthetic question",
+            attachment_ids: &[],
+            modes: &[],
+            study_response: false,
+        }),
+        None,
+        || Ok(()),
+    )
+    .unwrap();
+    let user = accepted.user.unwrap();
+    let reply = accepted.assistant;
+    db::test_support::finish_web(
+        &store.db,
+        &reply,
+        "complete",
+        &crate::web::WebResult::default(),
+        Some(0.125),
+        None,
+    )
+    .unwrap();
+    data.id = chat.id.clone();
+    data.title = "Synthetic question".into();
+    data.created_at = chat.created_at.clone();
+    data.messages[0].id = user.id.clone();
+    data.messages[0].created_at = user.created_at.clone();
+    data.messages[1].id = reply.id.clone();
+    data.messages[1].predecessor_id = Some(user.id);
+    let before = serde_json::to_value(db::list_messages(&store.db, &chat.id).unwrap()).unwrap();
+    let usage = db::usage(&store.db, "conversation", Some(&chat.id), None, None).unwrap();
+    assert_eq!(usage.reported_cost_usd, 0.125);
+    // This campaign's text-only contract cannot transfer provider state or
+    // accounting. Reject the whole operation rather than drop local evidence.
+    assert!(apply(&store.db, &data).is_err());
+    assert_eq!(
+        serde_json::to_value(db::list_messages(&store.db, &chat.id).unwrap()).unwrap(),
+        before
+    );
+    let saved = db::list_messages(&store.db, &chat.id).unwrap();
+    assert!(saved
+        .iter()
+        .all(|message| message.provenance == "local" && message.usage_local));
+    let branch = db::branch_conversation(&store.db, &chat.id, &reply.id).unwrap();
+    assert!(
+        db::usage(&store.db, "conversation", Some(&branch.id), None, None)
+            .unwrap()
+            .by_model
+            .is_empty()
+    );
+    assert_eq!(
+        db::usage(&store.db, "conversation", Some(&chat.id), None, None)
+            .unwrap()
+            .reported_cost_usd,
+        0.125
+    );
+}
+
+#[test]
+fn legacy_history_requires_an_explicit_future_baseline_policy_before_exchange() {
+    let store = Store::new();
+    let data = fixture();
+    let connection = store.db.lock().unwrap();
+    connection.execute("INSERT INTO conversations(id,title,provider_id,model_id,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6)",params![data.id,data.title,data.provider_id,data.model_id,data.created_at,data.updated_at]).unwrap();
+    connection.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,provenance,usage_local,history_copy) VALUES (?1,?2,'user','Origin unknown','complete',?3,'legacy_unknown',0,1)",params![data.messages[0].id,data.id,data.created_at]).unwrap();
+    drop(connection);
+    assert!(export(&store.db, &data.id).unwrap_err().contains("legacy"));
+    let message = db::list_messages(&store.db, &data.id).unwrap().remove(0);
+    assert_eq!(message.provenance, "legacy_unknown");
+    assert!(!message.usage_local);
+    assert!(message.history_copy); // Compatibility bit is not branch evidence.
 }

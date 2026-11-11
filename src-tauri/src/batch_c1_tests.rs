@@ -465,7 +465,7 @@ fn frozen_schema_11_preserves_every_surface_byte_and_constraint_and_reopens_idem
                 runs
             );
             for (sql, n) in [
-                ("PRAGMA user_version", 12),
+                ("PRAGMA user_version", 13),
                 ("PRAGMA foreign_keys", 1),
                 ("SELECT count(*) FROM pragma_foreign_key_check", 0),
             ] {

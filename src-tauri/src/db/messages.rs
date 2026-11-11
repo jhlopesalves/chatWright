@@ -2,7 +2,6 @@
 
 use crate::db::conversations::{conversation_row, CONVERSATION_COLUMNS};
 use crate::db::{new_id, now, with_db, AppResult, Conversation, Db};
-#[cfg(test)]
 use rusqlite::OptionalExtension;
 use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
@@ -35,6 +34,14 @@ pub struct Message {
     pub error: Option<String>,
     pub attachments: Vec<crate::attachments::Attachment>,
     pub history_copy: bool,
+    /// Conversation-local presentation order; -1 exists only on unsaved drafts.
+    pub position: i64,
+    /// Previous persisted record, including failed attempts; not provider wire state.
+    pub predecessor_id: Option<String>,
+    /// Acquisition on this installation, independent of the generating route.
+    pub provenance: String,
+    /// Whether this installation owns the response's usage accounting.
+    pub usage_local: bool,
     pub tool_runs: Vec<crate::tools::ToolRun>,
     pub request_modes: Vec<crate::generation::RequestMode>,
     pub study_response: bool,
@@ -73,6 +80,10 @@ pub(super) fn message_row(row: &Row<'_>) -> rusqlite::Result<Message> {
         cost_source: row.get(21)?,
         attachments: Vec::new(),
         history_copy: row.get(23)?,
+        position: row.get(24)?,
+        predecessor_id: row.get(25)?,
+        provenance: row.get(26)?,
+        usage_local: row.get(27)?,
         web: None,
         tool_runs: Vec::new(),
         request_modes: Vec::new(),
@@ -84,7 +95,7 @@ pub(super) fn message_row(row: &Row<'_>) -> rusqlite::Result<Message> {
             .and_then(|text| serde_json::from_str(&text).ok()),
     })
 }
-pub(super) const MESSAGE_COLUMNS: &str = "id,conversation_id,role,content,status,created_at,provider_id,model_id,prompt_tokens,completion_tokens,reasoning_tokens,cost_usd,request_id,error,provider_state,cached_input_tokens,cache_write_input_tokens,total_tokens,service_tier,reported_cost_usd,estimated_cost_usd,cost_source,pricing_snapshot,history_copy";
+pub(super) const MESSAGE_COLUMNS: &str = "id,conversation_id,role,content,status,created_at,provider_id,model_id,prompt_tokens,completion_tokens,reasoning_tokens,cost_usd,request_id,error,provider_state,cached_input_tokens,cache_write_input_tokens,total_tokens,service_tier,reported_cost_usd,estimated_cost_usd,cost_source,pricing_snapshot,history_copy,position,predecessor_id,provenance,usage_local";
 
 pub fn draft_message(
     conversation_id: &str,
@@ -117,6 +128,10 @@ pub fn draft_message(
         provider_state: None,
         attachments,
         history_copy: false,
+        position: -1,
+        predecessor_id: None,
+        provenance: "local".into(),
+        usage_local: true,
         web: None,
         tool_runs: Vec::new(),
         request_modes: Vec::new(),
@@ -194,11 +209,26 @@ pub fn accept_generation_turn(
     db: &Db,
     conversation: &Conversation,
     turn: Option<NewUserTurn<'_>>,
+    expected_head: Option<&str>,
     check_cancelled: impl Fn() -> AppResult<()>,
 ) -> AppResult<AcceptedTurn> {
     let mut connection = db.lock().map_err(|_| "Database lock failed")?;
     let tx = connection.transaction().map_err(|e| e.to_string())?;
     check_cancelled()?;
+    let head: Option<String> = tx
+        .query_row(
+            "SELECT id FROM messages WHERE conversation_id=?1 ORDER BY position DESC LIMIT 1",
+            [&conversation.id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if head.as_deref() != expected_head {
+        return Err(
+            "Conversation history changed during preparation; retry from the current history"
+                .into(),
+        );
+    }
     let time = now();
     let user = if let Some(turn) = turn {
         if turn.content.trim().is_empty() && turn.attachment_ids.is_empty() {
@@ -304,8 +334,8 @@ fn load_selection(
 ) -> rusqlite::Result<MessagePage> {
     use crate::web::{Citation, WebActivity, WebSource};
     let boundaries = if window {
-        format!("EXISTS(SELECT 1 FROM messages b WHERE b.conversation_id=?1 AND (b.created_at,b.rowid)<(SELECT created_at,rowid FROM messages WHERE id IN ({selected}) ORDER BY created_at,rowid LIMIT 1)),
-            EXISTS(SELECT 1 FROM messages b WHERE b.conversation_id=?1 AND (b.created_at,b.rowid)>(SELECT created_at,rowid FROM messages WHERE id IN ({selected}) ORDER BY created_at DESC,rowid DESC LIMIT 1))")
+        format!("EXISTS(SELECT 1 FROM messages b WHERE b.conversation_id=?1 AND b.position<(SELECT position FROM messages WHERE id IN ({selected}) ORDER BY position LIMIT 1)),
+            EXISTS(SELECT 1 FROM messages b WHERE b.conversation_id=?1 AND b.position>(SELECT position FROM messages WHERE id IN ({selected}) ORDER BY position DESC LIMIT 1))")
     } else {
         "0,0".into()
     };
@@ -318,20 +348,20 @@ fn load_selection(
          NULL AS cost_usd,NULL AS request_id,NULL AS error,provider_state,
          NULL AS cached_input_tokens,NULL AS cache_write_input_tokens,NULL AS total_tokens,
          NULL AS service_tier,NULL AS reported_cost_usd,NULL AS estimated_cost_usd,
-         NULL AS cost_source,NULL AS pricing_snapshot,history_copy"
+         NULL AS cost_source,NULL AS pricing_snapshot,history_copy,position,predecessor_id,provenance,usage_local"
     } else {
         MESSAGE_COLUMNS
     };
     let mut stmt = c.prepare(&format!(
-        "SELECT {columns},{boundaries} FROM messages WHERE id IN ({selected}) ORDER BY created_at,rowid"
+        "SELECT {columns},{boundaries} FROM messages WHERE id IN ({selected}) ORDER BY position"
     ))?;
     let mut has_more_before = false;
     let mut has_more_after = false;
     let mut rows = stmt.query(bindings)?;
     let mut messages = Vec::new();
     while let Some(row) = rows.next()? {
-        has_more_before = row.get(24)?;
-        has_more_after = row.get(25)?;
+        has_more_before = row.get(28)?;
+        has_more_after = row.get(29)?;
         messages.push(message_row(row)?);
     }
     let mut page = MessagePage {
@@ -491,9 +521,8 @@ pub(super) fn load_messages(
     .messages)
 }
 
-/// Cursors carry identity, not a cached rowid: SQLite may renumber unaliased
-/// rowids during VACUUM. Resolve the identity inside the same locked read and
-/// compare the canonical (created_at,rowid) tuple, including branch copies.
+/// Cursors retain the existing message-ID contract. Resolve their immutable
+/// position inside the same locked read, including branch copies.
 pub fn message_page(
     db: &Db,
     conversation_id: &str,
@@ -513,20 +542,20 @@ pub fn message_page(
         .as_ref()
         .or(input.after.as_ref())
         .or(input.around.as_ref());
-    let key = "(SELECT created_at,rowid FROM messages WHERE conversation_id=?1 AND id=?2)";
+    let key = "(SELECT position FROM messages WHERE conversation_id=?1 AND id=?2)";
     let selected = if input.around.is_some() {
-        format!("SELECT id FROM (SELECT id FROM messages WHERE conversation_id=?1 AND (created_at,rowid)<{key} ORDER BY created_at DESC,rowid DESC LIMIT (?3-1)/2)
+        format!("SELECT id FROM (SELECT id FROM messages WHERE conversation_id=?1 AND position<{key} ORDER BY position DESC LIMIT (?3-1)/2)
             UNION ALL SELECT id FROM messages WHERE conversation_id=?1 AND id=?2
-            UNION ALL SELECT id FROM (SELECT id FROM messages WHERE conversation_id=?1 AND (created_at,rowid)>{key} ORDER BY created_at,rowid LIMIT ?3-1-(?3-1)/2)")
+            UNION ALL SELECT id FROM (SELECT id FROM messages WHERE conversation_id=?1 AND position>{key} ORDER BY position LIMIT ?3-1-(?3-1)/2)")
     } else if input.after.is_some() {
-        format!("SELECT id FROM messages WHERE conversation_id=?1 AND (created_at,rowid)>{key} ORDER BY created_at,rowid LIMIT ?3")
+        format!("SELECT id FROM messages WHERE conversation_id=?1 AND position>{key} ORDER BY position LIMIT ?3")
     } else {
         let condition = if input.before.is_some() {
-            format!("AND (created_at,rowid)<{key}")
+            format!("AND position<{key}")
         } else {
             "AND (?2 IS NULL)".into()
         };
-        format!("SELECT id FROM messages WHERE conversation_id=?1 {condition} ORDER BY created_at DESC,rowid DESC LIMIT ?3")
+        format!("SELECT id FROM messages WHERE conversation_id=?1 {condition} ORDER BY position DESC LIMIT ?3")
     };
     let page = with_db(db, |c| {
         load_selection(

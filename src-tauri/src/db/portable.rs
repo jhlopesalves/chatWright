@@ -1,14 +1,14 @@
 //! Versioned, bounded conversation interchange. No transport or settings access.
 //!
-//! V1 deliberately supports immutable metadata and append-only, completed text.
-//! Unique canonical UTC timestamps preserve the existing `(created_at,rowid)`
-//! history ordering without changing the schema or rewriting existing rows.
+//! V2 supports complete linear text snapshots. Position controls presentation;
+//! predecessor identity and exact prefix equality reject competing continuations.
+//! V1 timestamp unions are intentionally incompatible and are never inferred.
 
 use super::{valid_provider, AppResult, Db};
-use chrono::{DateTime, SecondsFormat};
+use chrono::DateTime;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 pub(crate) const MAX_BYTES: usize = 262_144;
 const MAX_MESSAGES: usize = 256;
@@ -33,9 +33,13 @@ pub(crate) struct PortableMessage {
     pub role: String,
     pub content: String,
     pub status: String,
-    /// Also the ordering key. Equal instants with distinct IDs are unsupported.
     pub created_at: String,
+    pub position: i64,
+    #[serde(deserialize_with = "required_option")]
+    pub predecessor_id: Option<String>,
+    #[serde(deserialize_with = "required_option")]
     pub provider_id: Option<String>,
+    #[serde(deserialize_with = "required_option")]
     pub model_id: Option<String>,
 }
 
@@ -48,20 +52,25 @@ pub(crate) fn validate_id(id: &str) -> AppResult<()> {
 }
 
 fn timestamp(value: &str) -> AppResult<()> {
-    let parsed = DateTime::parse_from_rfc3339(value).map_err(|_| "Invalid timestamp")?;
-    if parsed.offset().local_minus_utc() != 0
-        || parsed.to_rfc3339_opts(SecondsFormat::Nanos, true) != value
-        || value.len() != 30
-    {
-        return Err("V1 requires canonical UTC timestamps with nine fractional digits".into());
+    if value.len() > 64 || DateTime::parse_from_rfc3339(value).is_err() {
+        return Err("Invalid RFC 3339 timestamp".into());
     }
     Ok(())
 }
 
+// Null is a value in the contract; omitting causal or route fields is an error.
+fn required_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer)
+}
+
 impl PortableConversation {
     pub fn validate(&self) -> AppResult<()> {
-        if self.version != 1 {
-            return Err("Unsupported portable conversation version".into());
+        if self.version != 2 {
+            return Err("Unsupported portable conversation version; v2 requires explicit ordering and causality, v1 must not be reinterpreted".into());
         }
         validate_id(&self.id)?;
         if self.title.trim().is_empty() || self.title.len() > 1024 {
@@ -75,24 +84,21 @@ impl PortableConversation {
         }
         timestamp(&self.created_at)?;
         timestamp(&self.updated_at)?;
-        if self.updated_at < self.created_at || self.messages.len() > MAX_MESSAGES {
+        if self.messages.len() > MAX_MESSAGES {
             return Err("Invalid conversation bounds".into());
         }
         let mut ids = HashSet::new();
         let mut previous = None;
-        for message in &self.messages {
+        for (index, message) in self.messages.iter().enumerate() {
             validate_id(&message.id)?;
             if !ids.insert(&message.id) {
                 return Err(format!("Duplicate message identity: {}", message.id));
             }
             timestamp(&message.created_at)?;
-            if message.created_at < self.created_at
-                || message.created_at > self.updated_at
-                || previous.is_some_and(|time| time >= &message.created_at)
-            {
-                return Err("Messages must have strictly increasing, bounded timestamps; ties are unsupported".into());
+            if message.position != index as i64 || message.predecessor_id.as_ref() != previous {
+                return Err("Unresolved causal history: positions must form a contiguous chain with the exact predecessor identity".into());
             }
-            previous = Some(&message.created_at);
+            previous = Some(&message.id);
             if !matches!(message.role.as_str(), "user" | "assistant")
                 || message.status != "complete"
                 || message.content.trim().is_empty()
@@ -120,7 +126,12 @@ impl PortableConversation {
         if bytes.len() > MAX_BYTES {
             return Err("Portable payload exceeds 256 KiB".into());
         }
-        let value: Self = serde_json::from_slice(bytes).map_err(|_| "Invalid portable JSON")?;
+        let envelope: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| "Invalid portable JSON")?;
+        if envelope["version"].as_u64() != Some(2) {
+            return Err("Unsupported portable version: v2 required; v1 timestamp unions cannot be upgraded automatically".into());
+        }
+        let value: Self = serde_json::from_slice(bytes).map_err(|_| "Invalid portable v2 JSON")?;
         value.validate()?;
         Ok(value)
     }
@@ -138,22 +149,27 @@ impl PortableConversation {
         {
             return Err("Conflict: conversation identity or immutable metadata differs".into());
         }
-        let mut by_id: BTreeMap<_, _> = self.messages.iter().map(|m| (&m.id, m)).collect();
-        for message in &other.messages {
-            if by_id
-                .get(&message.id)
-                .is_some_and(|existing| *existing != message)
-            {
-                return Err(format!("Conflict: divergent message {}", message.id));
+        for (local, remote) in self.messages.iter().zip(&other.messages) {
+            if local != remote {
+                return Err(format!("Conflict: competing continuations or divergent message at position {} ({} / {})", local.position, local.id, remote.id));
             }
-            by_id.insert(&message.id, message);
         }
-        let mut merged = self.clone();
-        merged.messages = by_id.into_values().cloned().collect();
-        merged
-            .messages
-            .sort_by(|a, b| a.created_at.cmp(&b.created_at));
-        merged.updated_at = self.updated_at.clone().max(other.updated_at.clone());
+        let mut merged = if self.messages.len() >= other.messages.len() {
+            self.clone()
+        } else {
+            other.clone()
+        };
+        // Activity metadata only; never used to order messages or choose a head.
+        merged.updated_at = [&self.updated_at, &other.updated_at]
+            .into_iter()
+            .max_by_key(|value| {
+                (
+                    DateTime::parse_from_rfc3339(value).expect("validated timestamp"),
+                    *value,
+                )
+            })
+            .expect("two timestamps")
+            .clone();
         merged.validate()?;
         Ok(merged)
     }
@@ -180,7 +196,7 @@ fn read(connection: &Connection, id: &str) -> AppResult<Option<PortableConversat
     // through hydration defaults or a convenient serializer.
     let unsupported: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM messages m WHERE conversation_id=?1 AND (
-         status<>'complete' OR provider_state IS NOT NULL OR error IS NOT NULL
+         provenance NOT IN ('local','imported') OR status<>'complete' OR provider_state IS NOT NULL OR error IS NOT NULL
          OR prompt_tokens IS NOT NULL OR completion_tokens IS NOT NULL OR reasoning_tokens IS NOT NULL
          OR cost_usd IS NOT NULL OR request_id IS NOT NULL OR cached_input_tokens IS NOT NULL
          OR cache_write_input_tokens IS NOT NULL OR total_tokens IS NOT NULL OR service_tier IS NOT NULL
@@ -193,19 +209,19 @@ fn read(connection: &Connection, id: &str) -> AppResult<Option<PortableConversat
          OR EXISTS(SELECT 1 FROM message_surfaces WHERE message_id=m.id)))", [id], |r| r.get(0),
     ).map_err(|e| e.to_string())?;
     if unsupported {
-        return Err("Unsupported history: partial/error, provider state, accounting, attachments, web, tools or surfaces".into());
+        return Err("Unsupported history: unresolved legacy provenance/causality, partial/error, provider state, accounting, attachments, web, tools or surfaces".into());
     }
     let mut conversation = connection.query_row(
         "SELECT id,title,provider_id,model_id,created_at,updated_at FROM conversations WHERE id=?1",
         [id], |r| Ok(PortableConversation {
-            version: 1, id:r.get(0)?, title:r.get(1)?, provider_id:r.get(2)?,
+            version: 2, id:r.get(0)?, title:r.get(1)?, provider_id:r.get(2)?,
             model_id:r.get(3)?, created_at:r.get(4)?, updated_at:r.get(5)?, messages:vec![],
         }),
     ).map_err(|e| e.to_string())?;
     let mut statement = connection
         .prepare(
-            "SELECT id,role,content,status,created_at,provider_id,model_id FROM messages
-         WHERE conversation_id=?1 ORDER BY created_at,rowid LIMIT 257",
+            "SELECT id,role,content,status,created_at,provider_id,model_id,position,predecessor_id FROM messages
+         WHERE conversation_id=?1 ORDER BY position LIMIT 257",
         )
         .map_err(|e| e.to_string())?;
     conversation.messages = statement
@@ -218,6 +234,8 @@ fn read(connection: &Connection, id: &str) -> AppResult<Option<PortableConversat
                 created_at: r.get(4)?,
                 provider_id: r.get(5)?,
                 model_id: r.get(6)?,
+                position: r.get(7)?,
+                predecessor_id: r.get(8)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -236,8 +254,8 @@ pub(crate) fn export(db: &Db, id: &str) -> AppResult<Option<PortableConversation
     Ok(result)
 }
 
-/// Materialise only missing rows in the existing schema, under one transaction.
-/// Existing identical messages retain rowids and all local state. FTS triggers
+/// Materialise only a compatible suffix under one transaction.
+/// Existing identical messages retain all installation-local state. FTS triggers
 /// run normally; no foreign keys or triggers are disabled for interchange.
 pub(crate) fn apply(db: &Db, incoming: &PortableConversation) -> AppResult<PortableConversation> {
     incoming.validate()?;
@@ -272,11 +290,11 @@ pub(crate) fn apply(db: &Db, incoming: &PortableConversation) -> AppResult<Porta
             continue;
         }
         // Plain INSERT deliberately rejects global message-ID collisions. Imported
-        // history is non-billable, using the schema's existing history_copy flag.
+        // history is acquired remotely and has no usage on this installation.
         transaction.execute(
-            "INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,history_copy)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,1)",
-            params![message.id,merged.id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id],
+            "INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id,position,predecessor_id,provenance,usage_local)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'imported',0)",
+            params![message.id,merged.id,message.role,message.content,message.status,message.created_at,message.provider_id,message.model_id,message.position,message.predecessor_id],
         ).map_err(|e| format!("Import rejected; transaction rolled back: {e}"))?;
     }
     if existing

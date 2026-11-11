@@ -7,7 +7,7 @@ service cloud.firestore {
       function owner() { return request.auth != null && request.auth.uid == uid; }
       function envelope() {
         return request.resource.data.keys().hasOnly(['version', 'payload'])
-          && request.resource.data.version == 1
+          && request.resource.data.version == 2
           && request.resource.data.payload is string
           && request.resource.data.payload.size() <= 262144;
       }

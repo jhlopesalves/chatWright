@@ -26,6 +26,10 @@ fn frozen_historical_schemas_preserve_relations_provenance_and_verbatim_payloads
             11,
             include_str!("../../../../tests/fixtures/schema-v11.sql"),
         ),
+        (
+            12,
+            include_str!("../../../../tests/fixtures/schema-v12.sql"),
+        ),
     ] {
         let root = std::env::temp_dir().join(format!(
             "personal-chat-migration-compatibility-{}",
@@ -78,7 +82,7 @@ fn frozen_historical_schemas_preserve_relations_provenance_and_verbatim_payloads
         for reopen in 0..2 {
             let database = db::open(&path).unwrap();
             db::with_db(&database,|c| {
-                for (sql, expected) in [("PRAGMA user_version",12),("PRAGMA foreign_keys",1),("SELECT count(*) FROM pragma_foreign_key_check",0)] {
+                for (sql, expected) in [("PRAGMA user_version",13),("PRAGMA foreign_keys",1),("SELECT count(*) FROM pragma_foreign_key_check",0)] {
                     assert_eq!(c.query_row(sql,[],|r|r.get::<_,i64>(0))?,expected,"schema {version}: {sql}");
                 }
                 for name in ["message_search_insert", "message_search_update", "search_insert", "search_update", "search_delete", "attachment_search_insert", "attachment_search_update", "attachment_search_rename", "attachment_references", "messages_conversation", "messages_usage", "conversations_order", "search_document_message", "search_document_conversation"] {

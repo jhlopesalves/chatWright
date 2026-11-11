@@ -426,7 +426,13 @@ const histories = new Map<string, Message[]>([
   ['other', []],
   [
     'branch',
-    fixture.slice(0, 6).map((m) => ({ ...m, conversationId: 'branch', historyCopy: true })),
+    fixture.slice(0, 6).map((m) => ({
+      ...m,
+      conversationId: 'branch',
+      historyCopy: true,
+      provenance: 'branch_copy' as const,
+      usageLocal: false,
+    })),
   ],
 ]);
 if (query.has('showcase')) {
@@ -626,6 +632,8 @@ const updates = {
         id: crypto.randomUUID(),
         conversationId: conversation.id,
         historyCopy: true,
+        provenance: 'branch_copy' as const,
+        usageLocal: false,
       })),
     );
     if (editedContent !== undefined)

@@ -419,6 +419,7 @@ fn send_reserved(
         return Err("Retry uses the persisted message attachments".into());
     }
     let mut history = db::generation_history(&state.db, &conversation_id)?;
+    let expected_head = history.last().map(|message| message.id.clone());
     reservation.check_cancelled()?;
     let is_first_user_message = !history.iter().any(|m| m.role == "user");
     if retry {
@@ -473,6 +474,7 @@ fn send_reserved(
             modes: &modes,
             study_response,
         }),
+        expected_head.as_deref(),
         || reservation.check_cancelled(),
     )?;
     let db::AcceptedTurn {

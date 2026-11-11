@@ -173,7 +173,28 @@ pub fn open(path: &Path) -> AppResult<Db> {
         }
         transaction.commit().map_err(|e| e.to_string())?;
     }
+    if version < 13 {
+        migrate_message_identity(&mut connection)?;
+    }
     Ok(Mutex::new(connection))
+}
+
+/// Backfill ordering without rebuilding messages or disabling its dependencies.
+/// The schema version and all new metadata roll back together on any failure.
+pub(super) fn migrate_message_identity(connection: &mut Connection) -> AppResult<()> {
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    transaction
+        .execute_batch(include_str!("../../migrations/013_message_identity.sql"))
+        .map_err(|e| e.to_string())?;
+    let violations: i64 = transaction
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    if violations != 0 {
+        return Err("Message identity migration left invalid foreign keys".into());
+    }
+    transaction.commit().map_err(|e| e.to_string())
 }
 
 /// Keep the attachment rebuild and its integrity check in the same transaction.
@@ -218,3 +239,7 @@ mod tests;
 #[cfg(test)]
 #[path = "tests/migration_compatibility.rs"]
 mod migration_compatibility;
+
+#[cfg(test)]
+#[path = "tests/message_identity_migration.rs"]
+mod message_identity_migration;

@@ -15,6 +15,7 @@ fn turn_acceptance_returns_authoritative_rows_and_retry_never_duplicates_the_use
             modes: &[RequestMode::Study],
             study_response: true,
         }),
+        None,
         || Ok(()),
     )
     .unwrap();
@@ -24,11 +25,21 @@ fn turn_acceptance_returns_authoritative_rows_and_retry_never_duplicates_the_use
     assert!(user.study_response);
     assert_eq!(accepted.assistant.status, "partial");
     assert_eq!(accepted.assistant.provider_id.as_deref(), Some("openai"));
+    assert_eq!(user.provenance, "local");
+    assert_eq!(accepted.assistant.provenance, "local");
+    assert!(user.usage_local && accepted.assistant.usage_local);
+    assert_eq!((user.position, accepted.assistant.position), (0, 1));
+    assert_eq!(
+        accepted.assistant.predecessor_id.as_deref(),
+        Some(user.id.as_str())
+    );
     assert_eq!(
         db::get_conversation(&db, &chat.id).unwrap().title,
         "First question"
     );
-    let retry = db::accept_generation_turn(&db, &chat, None, || Ok(())).unwrap();
+    let retry =
+        db::accept_generation_turn(&db, &chat, None, Some(&accepted.assistant.id), || Ok(()))
+            .unwrap();
     assert!(retry.user.is_none());
     assert_ne!(retry.assistant.id, accepted.assistant.id);
     let messages = db::list_messages(&db, &chat.id).unwrap();
@@ -36,6 +47,37 @@ fn turn_acceptance_returns_authoritative_rows_and_retry_never_duplicates_the_use
     assert_eq!(messages.iter().filter(|m| m.role == "user").count(), 1);
     assert_eq!(messages[0].id, user.id);
     assert!(messages[0].study_response);
+}
+
+#[test]
+fn stale_preparation_cannot_attach_a_response_to_unseen_history() {
+    let database = memory_database();
+    let chat = db::test_support::fixture_chat(&database);
+    let prepared = db::generation_history(&database, &chat.id).unwrap();
+    let unseen = db::insert_user_message(&database, &chat.id, "Unseen continuation", &[]).unwrap();
+    let changes = database.lock().unwrap().total_changes();
+    for retry in [true, false] {
+        let result = db::accept_generation_turn(
+            &database,
+            &chat,
+            (!retry).then_some(NewUserTurn {
+                content: "Prepared question",
+                attachment_ids: &[],
+                modes: &[],
+                study_response: false,
+            }),
+            prepared.last().map(|m| m.id.as_str()),
+            || Ok(()),
+        );
+        assert!(result.err().unwrap().contains("history changed"));
+        assert_eq!(database.lock().unwrap().total_changes(), changes);
+    }
+    let accepted =
+        db::accept_generation_turn(&database, &chat, None, Some(&unseen.id), || Ok(())).unwrap();
+    assert_eq!(
+        accepted.assistant.predecessor_id.as_deref(),
+        Some(unseen.id.as_str())
+    );
 }
 
 #[test]
@@ -60,6 +102,7 @@ fn turn_acceptance_cancellation_at_commit_rolls_back_all_new_rows() {
             modes: &[RequestMode::Study],
             study_response: true,
         }),
+        None,
         cancelled
     )
     .is_err());

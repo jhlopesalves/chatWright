@@ -137,6 +137,43 @@ const usage: UsageSummary = {
 const fileInput = () => screen.getByLabelText('Choose attachments') as HTMLInputElement;
 const user = () => userEvent.setup({ applyAccept: false });
 
+test('imported history has no branch banner or local cost claim', async () => {
+  const imported: Message = {
+    ...message('Imported answer', 'assistant'),
+    provenance: 'imported',
+    historyCopy: false,
+    usageLocal: false,
+  };
+  storedHistory.mockResolvedValue([message('Imported question'), imported]);
+  render(App);
+  await screen.findByText('Imported answer', { selector: '.markdown p' });
+  expect(document.querySelector('.branch-provenance')).toBeNull();
+  await user().click(screen.getByRole('button', { name: 'Request details' }));
+  expect(screen.getByText('Imported history; no request usage on this device.')).toBeTruthy();
+  expect(screen.queryByText('Cost unknown')).toBeNull();
+  expect(screen.queryByText(/Copied history/)).toBeNull();
+});
+
+test.each([
+  ['branch_copy', true, 'Copied history; this branch incurred no request cost.'],
+  ['legacy_unknown', false, 'Historical origin unconfirmed; excluded from local request usage.'],
+] as const)(
+  'request details use explicit %s provenance',
+  async (provenance, historyCopy, label) => {
+    render(ChatMessage, {
+      message: {
+        ...message('Saved answer', 'assistant'),
+        provenance,
+        historyCopy,
+        usageLocal: false,
+      },
+    });
+    await user().click(screen.getByRole('button', { name: 'Request details' }));
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText('Cost unknown')).toBeNull();
+  },
+);
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.beginOperation).mockImplementation(async () => crypto.randomUUID());
@@ -529,9 +566,14 @@ test.each([
     branchedFromConversationId: source.id,
     branchedFromMessageId: point,
   };
-  const prefix = history
-    .slice(0, point === 'C' ? 3 : 2)
-    .map((m) => ({ ...m, id: `copy-${m.id}`, conversationId: branch.id, historyCopy: true }));
+  const prefix = history.slice(0, point === 'C' ? 3 : 2).map((m) => ({
+    ...m,
+    id: `copy-${m.id}`,
+    conversationId: branch.id,
+    historyCopy: true,
+    provenance: 'branch_copy' as const,
+    usageLocal: false,
+  }));
   storedHistory.mockImplementation(async (id) => (id === branch.id ? prefix : history));
   vi.mocked(api.branch).mockImplementation(async () => {
     vi.mocked(api.conversations).mockResolvedValue([branch, source, other]);
@@ -586,6 +628,8 @@ test('regeneration retries a copied user prefix with persisted attachments and p
     id: 'copied-prompt',
     conversationId: branch.id,
     historyCopy: true,
+    provenance: 'branch_copy' as const,
+    usageLocal: false,
   };
   storedHistory.mockImplementation(async (id) =>
     id === source.id ? [prompt, failedAnswer, answer] : [copiedPrompt],
@@ -843,9 +887,14 @@ test('Ctrl+Enter edits through the native branch contract then retries the persi
     conversationId: branch.id,
   };
   const branchHistory = [
-    ...history
-      .slice(0, 2)
-      .map((m) => ({ ...m, id: `copy-${m.id}`, conversationId: branch.id, historyCopy: true })),
+    ...history.slice(0, 2).map((m) => ({
+      ...m,
+      id: `copy-${m.id}`,
+      conversationId: branch.id,
+      historyCopy: true,
+      provenance: 'branch_copy' as const,
+      usageLocal: false,
+    })),
     edited,
   ];
   storedHistory.mockImplementation(async (id) => (id === branch.id ? branchHistory : history));

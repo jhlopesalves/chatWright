@@ -129,7 +129,7 @@ impl SnapshotTransport for Firebase {
             ));
         }
         let value = bounded_json(response).await?;
-        if value["fields"]["version"]["integerValue"].as_str() != Some("1") {
+        if value["fields"]["version"]["integerValue"].as_str() != Some("2") {
             return Err("Unsupported Firestore envelope version".into());
         }
         let payload = value["fields"]["payload"]["stringValue"]
@@ -166,7 +166,7 @@ impl SnapshotTransport for Firebase {
         );
         let response = request
             .json(&json!({"writes":[{"update":{"name":name,"fields":{
-                "version":{"integerValue":"1"},
+                "version":{"integerValue":"2"},
                 "payload":{"stringValue":serde_json::to_string(data).map_err(|e|e.to_string())?}
             }},"currentDocument":precondition}]}))
             .send()

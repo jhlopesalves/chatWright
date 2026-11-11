@@ -26,7 +26,7 @@ fn batched_hydration_matches_legacy_and_has_constant_select_count() {
                 for id in ["first","second"] { c.execute("INSERT INTO attachments(id,original_name,mime_type,kind,storage_name,size_bytes,sha256,created_at,staged) VALUES (?1,?1,'text/plain','text',?1,4,'hash','2026-10-07',0)",[id])?; }
                 for index in 0..size {
                     let id=format!("m-{index}");
-                    c.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,history_copy,provider_state) VALUES (?1,?2,?3,?4,'complete','2026-10-07T12:00:00Z',?5,'[]')",params![id,chat.id,if index%2==0 {"user"} else {"assistant"},format!("Turn {index}: ```python\nprint('fixture')\n```"),index%5==0])?;
+                    c.execute("INSERT INTO messages(id,conversation_id,role,content,status,created_at,history_copy,provider_state,provenance,usage_local) VALUES (?1,?2,?3,?4,'complete','2026-10-07T12:00:00Z',?5,'[]',CASE WHEN ?5 THEN 'branch_copy' ELSE 'local' END,1-?5)",params![id,chat.id,if index%2==0 {"user"} else {"assistant"},format!("Turn {index}: ```python\nprint('fixture')\n```"),index%5==0])?;
                     // Insert backwards to distinguish relation order from insertion order.
                     c.execute("INSERT INTO message_attachments VALUES (?1,'second',1), (?1,'first',0)",[&id])?;
                     if index%2==1 { save_message_web(c,&id,&web_fixture("openrouter"))?; }
