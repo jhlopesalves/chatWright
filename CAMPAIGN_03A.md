@@ -1,5 +1,8 @@
 # Campaign 03A: conversation identity, ordering and provenance
 
+Follow-up: [Campaign 03A.1](CAMPAIGN_03A_1.md) records the final historical-context
+and synthetic local-provenance corrections and the repeated native two-device evidence.
+
 Baseline: `af89d74c1db4b1b27e1858b63b938f28a07afbd8`. Campaign 03A was implemented
 and verified using synthetic data. Owner databases, physical phones and
 release-signing credentials were not used.

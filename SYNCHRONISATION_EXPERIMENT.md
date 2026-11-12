@@ -11,6 +11,15 @@ The current implementation uses schema 13 and portable **v2**. See
 compatibility limits and verification. The opt-in lab remains available with the
 same isolation, emulator-only endpoints and release-feature prohibition.
 
+[Campaign 03A.1](CAMPAIGN_03A_1.md) corrects synthetic creation: seed and append
+use ordinary local SQLite insertion defaults and ordering triggers in the lab
+store; only remote acquisition uses portable import. Repeated seed/append/sync
+never relabel existing rows. Local tokens and costs remain absent. The current
+native drivers accept optional isolated root/output arguments; Android also has
+a `diverge` stage that appends without synchronising. Android stages stop the
+synthetic app after capturing the UI, copy its marked lab SQLite/WAL files for
+direct verification, and therefore require relaunch before the next stage.
+
 V2 stores portable positions and predecessors, permits equal/non-monotonic RFC
 3339 timestamps, imports with `provenance=imported` and `usage_local=0`, and rejects
 competing continuations. It never sets branch provenance on an imported message.
