@@ -18,6 +18,16 @@ import sys
 import time
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
+# Start a private accessibility bus with a clean host GTK environment.
+if os.environ.get("CHATWRIGHT_SYNC_QA_SESSION") != "1":
+    allowed = {"HOME", "USER", "LOGNAME", "PATH", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "LANG", "TERM"}
+    clean = {key: value for key, value in os.environ.items() if key in allowed}
+    clean.update(CHATWRIGHT_SYNC_QA_SESSION="1", CHATWRIGHT_CLEAN_QA="1",
+                 XDG_DATA_DIRS="/usr/local/share:/usr/share", GSETTINGS_BACKEND="memory", GDK_BACKEND="x11")
+    os.execvpe("dbus-run-session", ["dbus-run-session", "--", "/usr/bin/python3", *sys.argv], clean)
+
 spec = importlib.util.spec_from_file_location(
     "native_qa", Path(__file__).with_name("branding-native-qa.py")
 )
@@ -29,10 +39,10 @@ def main() -> None:
     stage = sys.argv[1]
     assert stage in {"initial", "offline", "publish", "final", "conflict", "disabled"}
     repo = Path(__file__).resolve().parents[1]
-    root = Path(
+    root = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(
         "/tmp/chatwright-sync-disabled" if stage == "disabled" else "/tmp/chatwright-sync-native"
     )
-    output = repo / "test-results/sync-campaign"
+    output = Path(sys.argv[3]) if len(sys.argv) > 3 else repo / "test-results/sync-campaign"
     output.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env.update(
@@ -66,9 +76,9 @@ def main() -> None:
                     pass
             time.sleep(0.2)
         assert app is not None, "Synthetic app did not register with AT-SPI"
-        time.sleep(2)
-        if "Enter an API key" in qa.visible_text(app):
-            qa.activate(app, "Close")
+        qa.wait_text(app, "Enter an API key")
+        qa.activate(app, "Close")
+        time.sleep(0.5)
         if stage == "disabled":
             assert "Campaign 02B" not in qa.visible_text(app)
             database = root / "data/dev.jhonatan.personalchat/personal-chat.sqlite3"
@@ -83,12 +93,22 @@ def main() -> None:
             "initial": ["Seed synthetic chat", "Synchronise emulator"],
             "offline": ["Append Ubuntu", "Test disconnected"],
             "publish": ["Synchronise emulator"],
-            "conflict": ["Synchronise emulator"],
+            "conflict": ["Synchronise emulator", "Synchronise emulator"],
             "final": ["Synchronise emulator", "Synchronise emulator", "Inspect local store"],
         }[stage]
         for label in actions:
             qa.activate(app, label)
             time.sleep(1)
+            text = qa.visible_text(app)
+            if "Enter an API key" in text:
+                qa.activate(app, "Close")
+                time.sleep(0.5)
+                text = qa.visible_text(app)
+            try:
+                qa.wait_text(app, "Conflict" if stage == "conflict" else "local changes retained" if label == "Test disconnected" else '"conversationCount": 1')
+            except AssertionError:
+                (output / f"desktop-{stage}-failure.txt").write_text(qa.visible_text(app))
+                raise
             text = qa.visible_text(app)
             if stage == "conflict":
                 assert "Conflict" in text, text[-3000:]
@@ -96,10 +116,15 @@ def main() -> None:
                 assert "local changes retained" in text
             else:
                 assert '"conversationCount": 1' in text, text[-3000:]
-        qa.activate(app, "Reload chats")
-        time.sleep(2)
-        if "Enter an API key" in qa.visible_text(app):
-            qa.activate(app, "Close")
+        try:
+            qa.activate(app, "Reload chats")
+        except AssertionError as error:
+            # WebKit can invalidate the action's accessibility node while the
+            # navigation is already in progress. Verify the resulting page.
+            assert str(error) == "Reload chats", error
+        qa.wait_text(app, "Enter an API key")
+        qa.activate(app, "Close")
+        time.sleep(0.5)
         qa.find(app, "Seed synthetic chat")
         qa.activate(app, "Campaign 02B synthetic conversation")
         time.sleep(1)
@@ -115,10 +140,14 @@ def main() -> None:
         database = root / "data/dev.jhonatan.personalchat/synthetic-sync-v2/personal-chat.sqlite3"
         with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
             rows = connection.execute(
-                "SELECT id,role,content,created_at FROM messages ORDER BY position"
+                "SELECT id,role,content,created_at,position,predecessor_id,provenance,usage_local,prompt_tokens,completion_tokens,cost_usd FROM messages ORDER BY position"
             ).fetchall()
             assert len(rows) == {"initial": 2, "offline": 3, "publish": 3, "conflict": 3, "final": 4}[stage]
             assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+            assert [(r[6], r[7]) for r in rows] == [("local", 1)] * min(len(rows), 3) + ([("imported", 0)] if len(rows) == 4 else [])
+            assert all(r[8:] == (None, None, None) for r in rows)
+            assert [r[4] for r in rows] == list(range(len(rows)))
+            assert [r[5] for r in rows] == [None] + [r[0] for r in rows[:-1]]
         (output / f"desktop-{stage}.json").write_text(
             json.dumps({"database": str(database), "rows": rows}, indent=2)
         )

@@ -9,6 +9,7 @@ use crate::db::{
     portable::{self, PortableConversation, PortableMessage},
     AppResult, Db,
 };
+use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -91,9 +92,56 @@ fn fixture() -> PortableConversation {
     }
 }
 
+/// Insert only lab-owned synthetic text. Production defaults and ordering/FTS
+/// triggers supply local acquisition, accounting eligibility and the next head.
+/// No tokens, prices, provider state or provider execution are manufactured.
+fn insert_local(
+    tx: &Transaction<'_>,
+    conversation: &str,
+    message: &PortableMessage,
+) -> AppResult<()> {
+    tx.execute(
+        "INSERT INTO messages(id,conversation_id,role,content,status,created_at,provider_id,model_id)
+         VALUES (?1,?2,?3,?4,'complete',?5,?6,?7)",
+        params![message.id,conversation,message.role,message.content,message.created_at,message.provider_id,message.model_id],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn seed(db: &Db) -> AppResult<()> {
+    let data = fixture();
+    let mut connection = db.lock().map_err(|_| "Database lock failed")?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let existing = portable::read(&tx, CONVERSATION)?;
+    if let Some(local) = &existing {
+        local.merge(&data)?;
+    } else {
+        tx.execute(
+            "INSERT INTO conversations(id,title,provider_id,model_id,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![
+                data.id,
+                data.title,
+                data.provider_id,
+                data.model_id,
+                data.created_at,
+                data.updated_at
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    for message in &data.messages[existing
+        .as_ref()
+        .map_or(0, |local| local.messages.len())
+        .min(data.messages.len())..]
+    {
+        insert_local(&tx, CONVERSATION, message)?;
+    }
+    portable::read(&tx, CONVERSATION)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
 fn append(db: &Db, device: &str) -> AppResult<()> {
-    let mut data = portable::export(db, CONVERSATION)?
-        .ok_or("Seed or retrieve the synthetic conversation first")?;
     let (id, time, content) = match device {
         "ubuntu" => (
             "44444444-4444-4444-8444-444444444444",
@@ -107,29 +155,53 @@ fn append(db: &Db, device: &str) -> AppResult<()> {
         ),
         _ => return Err("Unknown synthetic device".into()),
     };
-    if data.messages.iter().any(|m| m.id == id) {
+    // Validation, repeat detection, insertion and activity update share one lock
+    // and transaction. A concurrent sync cannot interpose a different head.
+    let mut connection = db.lock().map_err(|_| "Database lock failed")?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let data = portable::read(&tx, CONVERSATION)?
+        .ok_or("Seed or retrieve the synthetic conversation first")?;
+    if let Some(existing) = data.messages.iter().find(|m| m.id == id) {
+        if existing.role != "user"
+            || existing.content != content
+            || existing.created_at != time
+            || existing.provider_id.is_some()
+            || existing.model_id.is_some()
+        {
+            return Err("Conflict: synthetic identity already has different content".into());
+        }
+        // A remotely acquired copy keeps its imported metadata on repeat.
         return Ok(());
     }
-    data.messages.push(PortableMessage {
-        id: id.into(),
-        position: data.messages.len() as i64,
-        predecessor_id: data.messages.last().map(|message| message.id.clone()),
-        role: "user".into(),
-        content: content.into(),
-        status: "complete".into(),
-        created_at: time.into(),
-        provider_id: None,
-        model_id: None,
-    });
-    data.updated_at = data.updated_at.max(time.into());
-    portable::apply(db, &data)?;
-    Ok(())
+    insert_local(
+        &tx,
+        CONVERSATION,
+        &PortableMessage {
+            id: id.into(),
+            position: -1, // Not inserted: the SQLite trigger assigns the next position.
+            predecessor_id: None,
+            role: "user".into(),
+            content: content.into(),
+            status: "complete".into(),
+            created_at: time.into(),
+            provider_id: None,
+            model_id: None,
+        },
+    )?;
+    tx.execute(
+        "UPDATE conversations SET updated_at=?2 WHERE id=?1",
+        params![CONVERSATION, data.updated_at.max(time.into())],
+    )
+    .map_err(|e| e.to_string())?;
+    // Bounds and portable eligibility must still hold; failure rolls back append.
+    portable::read(&tx, CONVERSATION)?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 async fn operate(db: &Db, action: &str, host: &str) -> AppResult<Value> {
     match action {
         "seed" => {
-            portable::apply(db, &fixture())?;
+            seed(db)?;
         }
         "append-ubuntu" => append(db, "ubuntu")?,
         "append-android" => append(db, "android")?,

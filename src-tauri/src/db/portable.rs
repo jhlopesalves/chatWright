@@ -175,7 +175,7 @@ impl PortableConversation {
     }
 }
 
-fn read(connection: &Connection, id: &str) -> AppResult<Option<PortableConversation>> {
+pub(crate) fn read(connection: &Connection, id: &str) -> AppResult<Option<PortableConversation>> {
     let supported: Option<bool> = connection
         .query_row(
             "SELECT assistant_id IS NULL AND folder_id IS NULL AND pinned=0 AND archived=0

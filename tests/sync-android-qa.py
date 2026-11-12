@@ -8,9 +8,12 @@ No physical device commands, database writes or provider inference are performed
 from __future__ import annotations
 
 import base64
+import http.client
 import json
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -30,14 +33,20 @@ def adb(*args: str) -> str:
 class Page:
     def __init__(self) -> None:
         assert adb("emu", "avd", "name").splitlines()[0] == "chatwright_sync_02b"
-        pid = adb("shell", "pidof", "dev.jhonatan.personalchat").strip()
-        assert pid.isdigit()
-        adb("forward", "tcp:9223", f"localabstract:webview_devtools_remote_{pid}")
-        targets = json.load(urllib.request.urlopen("http://127.0.0.1:9223/json/list"))
-        target = next(item for item in targets if item["url"] == "http://tauri.localhost/")
-        self.socket = websocket.create_connection(
-            target["webSocketDebuggerUrl"], suppress_origin=True, timeout=20
-        )
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                pid = adb("shell", "pidof", "dev.jhonatan.personalchat").strip()
+                assert pid.isdigit()
+                adb("forward", "tcp:9223", f"localabstract:webview_devtools_remote_{pid}")
+                targets = json.load(urllib.request.urlopen("http://127.0.0.1:9223/json/list", timeout=2))
+                target = next(item for item in targets if item["url"] == "http://tauri.localhost/")
+                self.socket = websocket.create_connection(target["webSocketDebuggerUrl"], suppress_origin=True, timeout=20)
+                break
+            except (OSError, http.client.HTTPException, StopIteration, AssertionError):
+                time.sleep(0.2)
+        else:
+            raise AssertionError("Android debug WebView did not become ready")
         self.sequence = 0
 
     def call(self, method: str, params: dict) -> dict:
@@ -87,6 +96,10 @@ class Page:
 
 def main() -> None:
     stage = sys.argv[1]
+    global OUTPUT
+    if len(sys.argv) > 2:
+        OUTPUT = Path(sys.argv[2])
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     page = Page()
     page.close_settings()
     if stage == "disabled":
@@ -109,9 +122,10 @@ def main() -> None:
     actions = {
         "initial": ["sync", "sync"],
         "offline": ["append-android", "sync"],
+        "diverge": ["append-android", "inspect"],
         "reconnect": ["sync"],
         "linear": ["sync", "append-android", "sync", "inspect"],
-        "conflict": ["sync"],
+        "conflict": ["sync", "sync"],
         "final": ["sync", "sync", "inspect"],
     }[stage]
     trace = []
@@ -127,7 +141,7 @@ def main() -> None:
     messages = page.evaluate(
         f"window.__TAURI_INTERNALS__.invoke('list_messages',{{conversationId:{json.dumps(CONVERSATION)}}})"
     )
-    assert len(messages) == {"initial": 2, "offline": 3, "reconnect": 3, "linear": 4, "conflict": 3, "final": 4}[stage]
+    assert len(messages) == {"initial": 2, "diverge": 3, "offline": 3, "reconnect": 3, "linear": 4, "conflict": 3, "final": 4}[stage]
     conversations = page.evaluate("window.__TAURI_INTERNALS__.invoke('list_conversations')")
     assert len(conversations) == 1 and conversations[0]["id"] == CONVERSATION
     page.call("Page.reload", {})
@@ -138,7 +152,11 @@ def main() -> None:
     text = page.evaluate("document.querySelector('main')?.innerText || document.body.innerText")
     assert "Synthetic Ubuntu question" in text and "SQLite remains the local source" in text
     assert "Branched from" not in text
-    assert all(message["provenance"] == "imported" and not message["historyCopy"] and not message["usageLocal"] for message in messages)
+    for message in messages:
+        local = message["id"] == "55555555-5555-4555-8555-555555555555"
+        assert message["provenance"] == ("local" if local else "imported")
+        assert message["usageLocal"] == local and not message["historyCopy"]
+        assert message["promptTokens"] is None and message["completionTokens"] is None and message["costUsd"] is None
     if stage in {"linear", "final"}:
         assert (
             "Synthetic Ubuntu continuation" in text and "Synthetic Android continuation" in text
@@ -162,6 +180,30 @@ def main() -> None:
     )
     image = page.call("Page.captureScreenshot", {"format": "png"})
     (OUTPUT / f"android-{stage}.png").write_bytes(base64.b64decode(image["data"]))
+    page.socket.close()
+    # Stop our disposable emulator app before copying its SQLite/WAL pair.
+    # Reading the files, rather than IPC alone, verifies the persisted metadata.
+    adb("shell", "am", "force-stop", "dev.jhonatan.personalchat")
+    relative = "synthetic-sync-v2/"
+    assert "synthetic data only" in adb("shell", "run-as", "dev.jhonatan.personalchat", "cat", relative + "SYNTHETIC-ONLY")
+    snapshot = Path(tempfile.mkdtemp(prefix=f"android-{stage}-sqlite-", dir=OUTPUT))
+    for suffix in ["", "-wal"]:
+        name = "personal-chat.sqlite3" + suffix
+        result = subprocess.run([str(ADB), "-s", SERIAL, "exec-out", "run-as", "dev.jhonatan.personalchat", "cat", relative + name], capture_output=True)
+        if result.returncode == 0:
+            (snapshot / name).write_bytes(result.stdout)
+        else:
+            assert suffix == "-wal", result.stderr
+    database = snapshot / "personal-chat.sqlite3"
+    with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = [dict(row) for row in connection.execute("SELECT id,content,position,predecessor_id,provenance,usage_local,prompt_tokens,completion_tokens,cost_usd FROM messages ORDER BY position")]
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    for row, message in zip(rows, messages, strict=True):
+        assert row == {"id":message["id"], "content":message["content"], "position":message["position"], "predecessor_id":message["predecessorId"], "provenance":message["provenance"], "usage_local":int(message["usageLocal"]), "prompt_tokens":None, "completion_tokens":None, "cost_usd":None}
+    (OUTPUT / f"android-{stage}-sqlite.json").write_text(json.dumps(rows, indent=2))
+    (OUTPUT / f"android-{stage}-sqlite-source.txt").write_text(str(database.resolve()) + "\n")
     print(json.dumps({"stage": stage, "messages": len(messages), "tauriCommands": True}))
 
 
