@@ -1103,14 +1103,22 @@
             onAction={conversationAction}
           />
         </header>
-        {#if currentConversation.branchedFromConversationId || messages.some((message) => message.provenance === 'branch_copy')}
+        {#if currentConversation.branchedFromConversationId || currentConversation.branchedFromMessageId || messages.some((message) => message.provenance === 'branch_copy')}
           <p class="branch-provenance">
-            Branched from “{conversations.find(
-              (chat) => chat.id === currentConversation?.branchedFromConversationId,
-            )?.title ?? 'a previous conversation'}”{!$session.page.hasMoreAfter &&
+            {#if currentConversation.branchedFromConversationId || currentConversation.branchedFromMessageId}
+              Branched from “{conversations.find(
+                (chat) => chat.id === currentConversation?.branchedFromConversationId,
+              )?.title ?? 'a previous conversation'}”
+            {:else}
+              Copied branch history; source conversation unavailable.
+            {/if}{!$session.page.hasMoreAfter &&
             messages.filter((message) => message.provenance === 'branch_copy').at(-1)?.createdAt
               ? ` · ${new Date(messages.filter((message) => message.provenance === 'branch_copy').at(-1)!.createdAt).toLocaleString()}`
               : ''}
+          </p>
+        {:else if messages.some((message) => message.provenance === 'legacy_unknown' && message.usageLocal === false)}
+          <p class="branch-provenance">
+            Historical content; origin unconfirmed. Excluded from local request usage.
           </p>
         {/if}
         <MessageTimeline

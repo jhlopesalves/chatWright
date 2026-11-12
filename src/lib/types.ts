@@ -127,10 +127,11 @@ export interface Message {
   attachments?: Attachment[];
   /** Compatibility field; provenance and usageLocal carry distinct semantics. */
   historyCopy?: boolean;
-  position?: number;
-  predecessorId?: string | null;
-  provenance?: 'local' | 'branch_copy' | 'imported' | 'legacy_unknown';
-  usageLocal?: boolean;
+  /** Persisted SQLite identity; stream overlays retain this metadata. */
+  position: number;
+  predecessorId: string | null;
+  provenance: 'local' | 'branch_copy' | 'imported' | 'legacy_unknown';
+  usageLocal: boolean;
   toolRuns?: ToolRun[];
   requestModes?: RequestMode[];
   studyResponse?: boolean;

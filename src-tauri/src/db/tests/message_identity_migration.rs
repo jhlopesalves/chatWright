@@ -294,3 +294,68 @@ fn stored_order_constraints_reject_gaps_reparenting_and_metadata_rewrites() {
         1
     );
 }
+
+#[test]
+fn deleted_schema_12_source_leaves_honest_unknown_origin_and_unchanged_usage_on_restart() {
+    let directory = std::env::temp_dir().join(format!("chatwright-orphan-{}", new_id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("synthetic.sqlite3");
+    let old = Connection::open(&path).unwrap();
+    fixture(&old);
+    old.execute_batch("INSERT INTO conversations(id,title,provider_id,model_id,created_at,updated_at,branched_from_conversation_id,branched_from_message_id)
+        VALUES ('orphan','Orphan','openai','fixture','t','t','c','a');
+        INSERT INTO messages(id,conversation_id,role,content,status,created_at,history_copy,prompt_tokens,completion_tokens,cost_usd)
+        VALUES ('orphan-z','orphan','user','First retained copy','complete','2026-11-01',1,NULL,NULL,NULL),
+               ('orphan-a','orphan','assistant','Second retained copy','complete','2026-11-01',1,12,8,0.125);
+        DELETE FROM conversations WHERE id='c';").unwrap();
+    // Both foreign keys really were nullified by deletion before upgrading.
+    assert_eq!(rows(&old, "SELECT branched_from_conversation_id,branched_from_message_id FROM conversations WHERE id='orphan'"), vec![vec![Value::Null, Value::Null]]);
+    let before = rows(&old, "SELECT * FROM messages ORDER BY id");
+    let columns = old
+        .prepare("SELECT name FROM pragma_table_info('messages') ORDER BY cid")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+        .join(",");
+    drop(old);
+    for _ in 0..2 {
+        let database = db::open(&path).unwrap();
+        let messages = db::list_messages(&database, "orphan").unwrap();
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| (m.id.as_str(), m.position, m.predecessor_id.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("orphan-z", 0, None), ("orphan-a", 1, Some("orphan-z"))]
+        );
+        assert!(messages
+            .iter()
+            .all(|m| m.history_copy && !m.usage_local && m.provenance == "legacy_unknown"));
+        let chat = db::get_conversation(&database, "orphan").unwrap();
+        assert!(
+            chat.branched_from_conversation_id.is_none() && chat.branched_from_message_id.is_none()
+        );
+        let usage = db::usage(&database, "conversation", Some("orphan"), None, None).unwrap();
+        assert_eq!(
+            (
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.cost_usd,
+                usage.unknown_cost_count
+            ),
+            (0, 0, 0.0, 0)
+        );
+        let connection = database.lock().unwrap();
+        assert_eq!(
+            rows(
+                &connection,
+                &format!("SELECT {columns} FROM messages ORDER BY id")
+            ),
+            before
+        );
+        assert!(rows(&connection, "PRAGMA foreign_key_check").is_empty());
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

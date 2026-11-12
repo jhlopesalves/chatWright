@@ -118,6 +118,10 @@ const message = (id: string, role: 'user' | 'assistant' = 'user', content = id):
   estimatedCostUsd: null,
   costSource: null,
   pricingSnapshot: null,
+  position: 0,
+  predecessorId: null,
+  provenance: 'local',
+  usageLocal: true,
   requestId: null,
   error: null,
   attachments: [],
@@ -153,6 +157,71 @@ test('imported history has no branch banner or local cost claim', async () => {
   expect(screen.queryByText('Cost unknown')).toBeNull();
   expect(screen.queryByText(/Copied history/)).toBeNull();
 });
+
+test.each([
+  [
+    'legacy_unknown',
+    false,
+    'Historical content; origin unconfirmed. Excluded from local request usage.',
+  ],
+  ['imported', false, null],
+  ['local', true, null],
+  ['legacy_unknown', true, null],
+] as const)(
+  'conversation header handles %s / usageLocal=%s honestly',
+  async (provenance, usageLocal, label) => {
+    storedHistory.mockResolvedValue([
+      {
+        ...message('historical'),
+        historyCopy: !usageLocal,
+        provenance,
+        usageLocal,
+      },
+    ]);
+    render(App);
+    await screen.findByText('historical');
+    const notice = document.querySelector('.branch-provenance');
+    expect(notice?.textContent.trim() ?? null).toBe(label);
+    expect(screen.queryByText(/Branched from/)).toBeNull();
+  },
+);
+
+test('confirmed copied history without ancestry does not invent a source relationship', async () => {
+  storedHistory.mockResolvedValue([
+    {
+      ...message('copied'),
+      historyCopy: true,
+      provenance: 'branch_copy',
+      usageLocal: false,
+    },
+  ]);
+  render(App);
+  await screen.findByText('copied');
+  expect(document.querySelectorAll('.branch-provenance')).toHaveLength(1);
+  expect(document.querySelector('.branch-provenance')?.textContent).toContain(
+    'Copied branch history; source conversation unavailable.',
+  );
+  expect(screen.queryByText(/Branched from/)).toBeNull();
+});
+
+test.each(['provenance', 'usageLocal'] as const)(
+  'missing persisted %s cannot imply a local charge',
+  async (field) => {
+    const incomplete = {
+      ...message('answer', 'assistant'),
+      costSource: 'provider-reported',
+      reportedCostUsd: 12,
+    };
+    // Simulate malformed IPC at runtime despite the required TypeScript contract.
+    delete (incomplete as Partial<Message>)[field];
+    render(ChatMessage, { message: incomplete as Message });
+    await fireEvent.click(screen.getByRole('button', { name: 'Request details' }));
+    const details = screen.getByRole('region', { name: 'Request details' });
+    expect(details.textContent).toContain('Acquisition metadata unavailable');
+    expect(details.textContent).not.toContain('reported');
+    expect(details.textContent).not.toContain('Cost unknown');
+  },
+);
 
 test.each([
   ['branch_copy', true, 'Copied history; this branch incurred no request cost.'],

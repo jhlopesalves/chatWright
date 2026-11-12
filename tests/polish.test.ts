@@ -51,6 +51,10 @@ const message: Message = {
   estimatedCostUsd: null,
   costSource: 'provider-reported',
   pricingSnapshot: null,
+  position: 0,
+  predecessorId: null,
+  provenance: 'local',
+  usageLocal: true,
   requestId: null,
   error: null,
 };

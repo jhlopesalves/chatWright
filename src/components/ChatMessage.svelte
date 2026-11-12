@@ -233,7 +233,8 @@
           {#if message.modelId}<p title={message.modelId}>
               {modelName} via {providerName(message.providerId ?? 'openrouter')}
             </p>{/if}
-          {#if message.usageLocal !== false}<p>
+          {#if message.usageLocal === true && (message.provenance === 'local' || message.provenance === 'legacy_unknown')}<p
+            >
               {#if message.costSource === 'provider-reported' && message.reportedCostUsd !== null}
                 <span>{formatUsd(message.reportedCostUsd)} reported{partialCost}</span>
               {:else if message.costSource === 'local-estimate' && message.estimatedCostUsd !== null}
@@ -256,8 +257,12 @@
               Copied history; this branch incurred no request cost.
             </p>{:else if message.provenance === 'imported'}<p class="hint">
               Imported history; no request usage on this device.
-            </p>{:else if message.usageLocal === false}<p class="hint">
+            </p>{:else if message.provenance === 'legacy_unknown' && message.usageLocal === false}<p
+              class="hint"
+            >
               Historical origin unconfirmed; excluded from local request usage.
+            </p>{:else if message.usageLocal !== true || !message.provenance}<p class="hint">
+              Acquisition metadata unavailable; local request usage cannot be confirmed.
             </p>{:else}
             {#if message.promptTokens !== null || message.completionTokens !== null}<p
                 title={usageTitle}

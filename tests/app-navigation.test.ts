@@ -112,6 +112,10 @@ const userMessage: Message = {
   estimatedCostUsd: null,
   costSource: null,
   pricingSnapshot: null,
+  position: 0,
+  predecessorId: null,
+  provenance: 'local',
+  usageLocal: true,
   requestId: null,
   error: null,
 };
