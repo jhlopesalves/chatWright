@@ -26,18 +26,18 @@ experimental-sync = []
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.37", features = ["bundled", "trace"] }
+rusqlite = { version = "0.43", features = ["bundled", "trace"] }
 reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"], default-features = false }
 futures-util = "0.3"
 tokio = { version = "1", features = ["sync", "rt", "macros"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 tauri-plugin-opener = "2"
-sha2 = "0.10"
-base64 = "0.22"
+sha2 = "0.11"
+base64 = "0.23"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 zip = { version = "9.2.1", default-features = false, features = ["deflate-flate2"] }
-calamine = "0.38.0"
+calamine = "0.39.0"
 quick-xml = "0.42.0"
 cfb = "0.16.0"
 
