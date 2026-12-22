@@ -10,7 +10,7 @@
 ChatWright brings OpenAI and OpenRouter models into one desktop application. Explore models, organise conversations, work with documents, and use dedicated tools for studying, coding and visualising ideas — with your conversation history stored on your own device.
 
 ![Status](https://img.shields.io/badge/status-alpha-666666)
-[![CI](https://github.com/jhlopesalves/personal-chat/actions/workflows/ci.yml/badge.svg)](https://github.com/jhlopesalves/personal-chat/actions/workflows/ci.yml)
+[![CI](https://github.com/jhlopesalves/chatWright/actions/workflows/ci.yml/badge.svg)](https://github.com/jhlopesalves/chatWright/actions/workflows/ci.yml)
 
 ![ChatWright desktop showing conversation history, rendered mathematics, a table and highlighted Python code](assets/screenshots/chatwright-main-light.png)
 
@@ -52,8 +52,8 @@ You'll need Node.js, pnpm, Rust and the [Tauri system prerequisites](https://v2.
 Clone the repository and run:
 
 ```bash
-git clone https://github.com/jhlopesalves/personal-chat.git
-cd personal-chat
+git clone https://github.com/jhlopesalves/chatWright.git
+cd chatWright
 corepack enable
 pnpm install --frozen-lockfile
 pnpm tauri dev
@@ -107,3 +107,7 @@ Development currently focuses on Linux. Android support is under development and
 See [Android release APKs](ANDROID_RELEASE.md) for local release signing, APK verification and installation with existing data preserved.
 
 ChatWright is an evolving personal project. Its interfaces, features and internal architecture may change during the alpha stage.
+
+## Licence
+
+ChatWright is released under the [MIT Licence](LICENSE). Bundled fonts and KaTeX keep their own licences, listed in [NOTICE.md](NOTICE.md).
