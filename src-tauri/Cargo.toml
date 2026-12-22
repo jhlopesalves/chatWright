@@ -1,8 +1,9 @@
 [package]
 name = "personal-chat"
 version = "0.8.1"
-description = "Private local OpenRouter and OpenAI chat client"
-authors = ["Jhonatan"]
+description = "Local-first desktop chat client for OpenAI and OpenRouter"
+authors = ["Jhonatan Henrique Lopes Alves"]
+license = "MIT"
 edition = "2021"
 publish = false
 

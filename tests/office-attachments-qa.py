@@ -1,6 +1,6 @@
 """Offline Chromium: Office selection/preview and local tool provenance.
 
-uv run --with playwright python tests/feature-batch-b-qa.py
+uv run --with playwright python tests/office-attachments-qa.py
 """
 import argparse
 import json
@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-url', default='http://127.0.0.1:1420')
-    parser.add_argument('--output', type=Path, default=Path('.internal/test-results/feature-batch-b'))
+    parser.add_argument('--output', type=Path, default=Path('.internal/test-results/office-attachments'))
     parser.add_argument('--chromium', default='/usr/bin/google-chrome')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)

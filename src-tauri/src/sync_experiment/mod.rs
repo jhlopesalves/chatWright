@@ -32,12 +32,15 @@ pub(crate) fn isolated_directory(base: &Path) -> AppResult<PathBuf> {
         {
             return Err("Refusing to adopt a non-empty unmarked lab directory".into());
         }
-        std::fs::write(&marker, b"ChatWright Campaign 03A synthetic data only\n")
-            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            &marker,
+            b"ChatWright synchronisation lab: synthetic data only\n",
+        )
+        .map_err(|e| e.to_string())?;
     }
     if marker.is_symlink()
         || std::fs::read(&marker).map_err(|e| e.to_string())?
-            != b"ChatWright Campaign 03A synthetic data only\n"
+            != b"ChatWright synchronisation lab: synthetic data only\n"
     {
         return Err("Invalid synthetic lab marker".into());
     }
@@ -58,7 +61,7 @@ fn fixture() -> PortableConversation {
     PortableConversation {
         version: 2,
         id: CONVERSATION.into(),
-        title: "Campaign 02B synthetic conversation".into(),
+        title: "Synthetic sync conversation".into(),
         provider_id: "openai".into(),
         model_id: "synthetic-no-inference".into(),
         created_at: "2026-11-10T10:00:00.000000000Z".into(),

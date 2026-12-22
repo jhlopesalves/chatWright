@@ -1,7 +1,7 @@
 """Exercise real Tauri Android controls through its debug WebView CDP socket.
 
 Requires websocket-client (uv run --with websocket-client). Refuses every AVD
-except the dedicated Campaign 02B emulator, and always uses an explicit serial.
+except the dedicated synchronisation emulator, and always uses an explicit serial.
 No physical device commands, database writes or provider inference are performed.
 """
 
@@ -22,7 +22,7 @@ import websocket
 
 ADB = Path.home() / ".local/share/chatwright-android-tools/sdk/platform-tools/adb"
 SERIAL = "emulator-5580"
-OUTPUT = Path(__file__).resolve().parents[1] / "test-results/sync-campaign"
+OUTPUT = Path(__file__).resolve().parents[1] / "test-results/sync"
 CONVERSATION = "11111111-1111-4111-8111-111111111111"
 
 

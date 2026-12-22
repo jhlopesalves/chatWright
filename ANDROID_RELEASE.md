@@ -16,29 +16,19 @@ SHA-256:
 Reuse this identity for updates. Do not regenerate, replace or rotate it during
 routine builds. The certificate is valid from 10 November 2026 to 28 March 2054.
 
-This machine's canonical private directory is
-`~/Documents/ChatWright/Private/AndroidSigning/` (directory mode `700`, credential
-files mode `600`). It contains the existing `release.jks`, `signing.properties`,
-an exported public certificate and a private `README.md` with the identity
-inventory, backup procedure, recovery checks and current verification status.
-The directory was checked as a local, non-symlinked path outside the repository
-and the separate Google Drive mount. Reassess permissions and backup/sharing
-settings before moving it or adding synchronisation. POSIX permissions restrict
-other users; they do not isolate processes running under the owner's account.
+Keep the keystore and `signing.properties` in a private directory outside the
+repository, with mode `700` on the directory and `600` on the files.
 
 Gradle reads exactly one credentials file, selected by a path-only variable:
 
 ```bash
-export CHATWRIGHT_ANDROID_SIGNING_PROPERTIES="$HOME/Documents/ChatWright/Private/AndroidSigning/signing.properties"
+export CHATWRIGHT_ANDROID_SIGNING_PROPERTIES="/absolute/path/outside/the/repository/signing.properties"
 ```
 
 There is **no fallback** to `src-tauri/gen/android/keystore.properties`, Gradle
-user properties or a default keystore. The former local credentials and original
-keystore remain unchanged as migration safety copies, with no build lookup.
-Retire them only after verified independent recovery and explicit owner approval.
+user properties or a default keystore.
 
-For another machine, restore the approved keystore outside the repository and
-create an owner-only Java Properties file using a local editor:
+Create an owner-only Java Properties file using a local editor:
 
 ```properties
 storeFile=/absolute/path/outside/the/repository/release.jks
@@ -46,10 +36,9 @@ keyAlias=chatwright-release
 password=<existing keystore password>
 ```
 
-The established PKCS12 uses the same store and key password. `keyPassword` is
-optional for an existing store that requires it. Java Properties requires literal
-backslashes to be escaped as `\\`; take care with leading whitespace. Never
-print this file or put a password in an environment variable or shell argument.
+`keyPassword` is optional, for a store whose key password differs. Java
+Properties requires literal backslashes to be escaped as `\\`; take care with
+leading whitespace. Never print this file or put a password in an environment variable or shell argument.
 Both the properties path and keystore path must be absolute and resolve outside
 the repository, with no group/other permission bits on POSIX filesystems.
 
@@ -75,19 +64,14 @@ They use disposable external keys and random passwords, exercise actual Gradle
 validation and inspect the APK/AAB guard dependencies. They do not read the
 permanent credentials or package a release with the test key.
 
-Independent encrypted backups and password-manager retention are **pending**.
-The private README is the operational procedure and records completed checks;
-local retained originals do not count as independent backups. Do not upload
-unencrypted signing material. Google Play App Signing and key rotation require a
-separate continuity decision before changing the approved identity or this pin.
+Do not upload unencrypted signing material. Google Play App Signing and key
+rotation require a separate continuity decision before changing the approved
+identity or this pin.
 
 ## Serial verification and build
 
 Provide `JAVA_HOME`, `ANDROID_HOME`, `NDK_HOME` and the corresponding tools on
-`PATH`. This machine's existing local setup is available through
-`~/.local/share/chatwright-android-tools/env.sh`; source it in the build shell.
-It also exports the canonical signing-properties path above. The repository
-pins Rust in `rust-toolchain.toml`. Install its
+`PATH`. The repository pins Rust in `rust-toolchain.toml`. Install its
 `aarch64-linux-android` target if needed.
 
 Run verification and packaging serially: both write the shared `dist` directory.

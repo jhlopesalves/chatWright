@@ -41,8 +41,8 @@ spec.loader.exec_module(qa)
 
 def main() -> None:
     repo = Path(__file__).resolve().parents[1]
-    root = Path(tempfile.mkdtemp(prefix="chatwright-03a-native-"))
-    output = repo / "test-results/campaign-03a1/native"
+    root = Path(tempfile.mkdtemp(prefix="chatwright-identity-native-"))
+    output = repo / "test-results/message-identity/native"
     output.mkdir(parents=True, exist_ok=True)
     database = root / "data/dev.jhonatan.personalchat/personal-chat.sqlite3"
     database.parent.mkdir(parents=True)
@@ -52,7 +52,7 @@ def main() -> None:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute(
             "INSERT INTO conversations(id,title,provider_id,model_id,created_at,updated_at) "
-            "VALUES ('synthetic','Campaign 03A preserved history','openai','synthetic-no-inference',?,?)",
+            "VALUES ('synthetic','Preserved history','openai','synthetic-no-inference',?,?)",
             ("2026-11-11T10:00:00Z", "2026-11-11T10:00:00Z"),
         )
         for identity, role, text in zip(["z", "a", "m"], ["user", "assistant", "user"], expected):
@@ -112,9 +112,9 @@ def main() -> None:
                 qa.activate(app, "Close")
                 time.sleep(0.5)
                 for chat, title, values, notice in [
-                    ("synthetic", "Campaign 03A preserved history", expected, None),
+                    ("synthetic", "Preserved history", expected, None),
                     ("orphan", "Historical uncertain origin", ["orphan preserved copy 0", "orphan preserved copy 1"], "Historical content; origin unconfirmed. Excluded from local request usage."),
-                    ("branch", "Confirmed surviving branch", ["branch preserved copy 0", "branch preserved copy 1"], 'Branched from “Campaign 03A preserved history”'),
+                    ("branch", "Confirmed surviving branch", ["branch preserved copy 0", "branch preserved copy 1"], 'Branched from “Preserved history”'),
                 ]:
                     qa.wait_text(app, title)
                     qa.activate(app, title)

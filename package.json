@@ -2,6 +2,7 @@
   "name": "personal-chat",
   "private": true,
   "version": "0.8.1",
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.17.1",
   "scripts": {

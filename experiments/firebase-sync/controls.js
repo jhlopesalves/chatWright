@@ -7,7 +7,7 @@
   panel.style.cssText =
     'position:fixed;bottom:0;left:0;right:0;z-index:9999;padding:8px;background:#fff;color:#111;border:2px solid #333;font:13px sans-serif;max-height:45vh;overflow:auto';
   const summary = document.createElement('summary');
-  summary.textContent = 'Campaign 02B / 03A — synthetic data only';
+  summary.textContent = 'Synchronisation lab — synthetic data only';
   panel.append(summary);
   const status = document.createElement('pre');
   status.id = 'synthetic-sync-result';
