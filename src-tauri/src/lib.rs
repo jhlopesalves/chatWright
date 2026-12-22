@@ -2,14 +2,12 @@
 
 mod attachments;
 #[cfg(test)]
-mod batch_c1_tests;
-#[cfg(test)]
-mod batch_c_tests;
-#[cfg(test)]
 mod branding_tests;
 mod commands;
 mod cost;
 mod db;
+#[cfg(test)]
+mod explainer_tests;
 mod extraction;
 mod generation;
 #[cfg(test)]
@@ -17,6 +15,8 @@ mod loop_tests;
 mod orchestration;
 mod providers;
 mod state;
+#[cfg(test)]
+mod surface_tests;
 mod surface_tools;
 mod surfaces;
 mod tools;

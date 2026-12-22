@@ -186,7 +186,7 @@ async fn real_emulators_reject_divergence_and_enforce_user_boundaries() {
     let stale = owner.fetch(&base.id).await.unwrap().unwrap();
     assert!(owner.publish(&left, Some(&stale.revision)).await.unwrap());
     assert!(!same.publish(&right, Some(&stale.revision)).await.unwrap());
-    // V2 rejects the competing continuation that Campaign 02B unioned.
+    // V2 rejects the competing continuation that V1 unioned.
     for _ in 0..2 {
         assert!(synchronise(&b, &same, &base.id)
             .await

@@ -1,4 +1,4 @@
-//! Batch C uses isolated databases and the production local executors only.
+//! Surface tests use isolated databases and the production local executors only.
 use crate::{
     db,
     generation::{RequestMode, RequestPolicy},
@@ -166,7 +166,7 @@ fn activities_reject_hidden_keys_invalid_choices_and_excess_hints() {
 }
 #[tokio::test]
 async fn production_tools_persist_idempotently_hydrate_branch_cascade_and_preserve_partial_work() {
-    let root = std::env::temp_dir().join(format!("personal-chat-batch-c-{}", db::new_id()));
+    let root = std::env::temp_dir().join(format!("personal-chat-surfaces-{}", db::new_id()));
     let db = Arc::new(db::open(&root.join("test.sqlite3")).unwrap());
     let input = db::StartChatInput {
         assistant_id: None,

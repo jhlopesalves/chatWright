@@ -42,7 +42,7 @@ def main() -> None:
     root = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(
         "/tmp/chatwright-sync-disabled" if stage == "disabled" else "/tmp/chatwright-sync-native"
     )
-    output = Path(sys.argv[3]) if len(sys.argv) > 3 else repo / "test-results/sync-campaign"
+    output = Path(sys.argv[3]) if len(sys.argv) > 3 else repo / "test-results/sync"
     output.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env.update(
@@ -80,7 +80,9 @@ def main() -> None:
         qa.activate(app, "Close")
         time.sleep(0.5)
         if stage == "disabled":
-            assert "Campaign 02B" not in qa.visible_text(app)
+            visible = qa.visible_text(app)
+            assert "Synchronisation lab" not in visible
+            assert "Synthetic sync conversation" not in visible
             database = root / "data/dev.jhonatan.personalchat/personal-chat.sqlite3"
             with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as connection:
                 assert connection.execute("PRAGMA user_version").fetchone()[0] == 13
@@ -126,7 +128,7 @@ def main() -> None:
         qa.activate(app, "Close")
         time.sleep(0.5)
         qa.find(app, "Seed synthetic chat")
-        qa.activate(app, "Campaign 02B synthetic conversation")
+        qa.activate(app, "Synthetic sync conversation")
         time.sleep(1)
         # Collapse the test controls; the ordinary message UI must render history.
         qa.activate(app, "Hide lab controls")

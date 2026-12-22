@@ -499,7 +499,7 @@ fn genuine_local_accounting_and_acquisition_survive_an_unsupported_import() {
     let before = serde_json::to_value(db::list_messages(&store.db, &chat.id).unwrap()).unwrap();
     let usage = db::usage(&store.db, "conversation", Some(&chat.id), None, None).unwrap();
     assert_eq!(usage.reported_cost_usd, 0.125);
-    // This campaign's text-only contract cannot transfer provider state or
+    // The text-only contract cannot transfer provider state or
     // accounting. Reject the whole operation rather than drop local evidence.
     assert!(apply(&store.db, &data).is_err());
     assert_eq!(
